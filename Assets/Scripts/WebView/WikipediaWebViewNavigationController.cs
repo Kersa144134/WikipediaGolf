@@ -1,0 +1,327 @@
+// ======================================================
+// WikipediaWebViewNavigationController.cs
+// 作成者   : 高橋一翔
+// 作成日時 : 2026-11-26
+// 更新日時 : 2026-11-27
+// ======================================================
+
+using System;
+using UnityEngine;
+using UnityEngine.UI;
+using UnityEngine.EventSystems;
+using WebViewToolkit;
+
+/// <summary>
+/// Wikipedia WebViewの生成と各機能を統括する
+/// </summary>
+public class WikipediaWebViewNavigationController : MonoBehaviour
+{
+    [Header("WebView表示設定")]
+
+    /// <summary>
+    /// Webページの表示先
+    /// </summary>
+    [Tooltip("WebViewの描画結果を表示するRawImage")]
+    [SerializeField]
+    private RawImage _webViewImage;
+
+    /// <summary>
+    /// WebViewの横幅
+    /// </summary>
+    [Tooltip("WebViewの描画解像度の横幅")]
+    [SerializeField, Min(1)]
+    private int _width = 1280;
+
+    /// <summary>
+    /// WebViewの高さ
+    /// </summary>
+    [Tooltip("WebViewの描画解像度の高さ")]
+    [SerializeField, Min(1)]
+    private int _height = 720;
+
+    [Header("ページ設定")]
+
+    /// <summary>
+    /// 初期表示するWikipediaのURL
+    /// </summary>
+    [Tooltip("WebView生成時に最初に表示するWikipediaのURL")]
+    [SerializeField]
+    private string _initialUrl =
+        "https://ja.wikipedia.org/wiki/メインページ";
+
+    [Header("入力設定")]
+
+    /// <summary>
+    /// マウスホイールのスクロール倍率
+    /// </summary>
+    [Tooltip("マウスホイールによるスクロール量の倍率")]
+    [SerializeField, Min(0.0f)]
+    private float _scrollSensitivity = 1.0f;
+
+    /// <summary>
+    /// WebViewインスタンス
+    /// </summary>
+    private WebViewInstance _webView;
+
+    /// <summary>
+    /// WebView表示管理クラス
+    /// </summary>
+    private WikipediaWebViewDisplayController _displayController;
+
+    /// <summary>
+    /// WebView入力管理クラス
+    /// </summary>
+    private WikipediaWebViewInputController _inputController;
+
+    /// <summary>
+    /// Wikipedia記事遷移管理クラス
+    /// </summary>
+    private WikipediaArticleNavigationController _articleNavigationController;
+
+    /// <summary>
+    /// ページ遷移回数
+    /// </summary>
+    public int NavigationCount =>
+        _articleNavigationController?.NavigationCount ?? 0;
+
+    /// <summary>
+    /// 現在のルート履歴の最新5件
+    /// </summary>
+    public string RecentHistoryText =>
+        _articleNavigationController?.RecentHistoryText ?? string.Empty;
+
+    /// <summary>
+    /// ゲーム全体の遷移履歴
+    /// </summary>
+    public string GameHistoryText =>
+        _articleNavigationController?.GameHistoryText ?? string.Empty;
+
+    /// <summary>
+    /// 記事への遷移完了イベント
+    /// </summary>
+    public event Action<string> ArticleNavigated;
+
+    /// <summary>
+    /// 記事判定完了イベント
+    /// </summary>
+    public event Action<bool> ArticleValidationCompleted;
+
+    /// <summary>
+    /// WebViewを生成して初期化する
+    /// </summary>
+    private void Awake()
+    {
+        // 表示先のRawImageが設定されているか確認
+        if (_webViewImage == null)
+        {
+            Debug.LogError("RawImageが設定されていません。");
+            return;
+        }
+
+        if (WebViewManager.Instance == null)
+        {
+            Debug.LogError("WebViewManagerが初期化されていません。");
+            return;
+        }
+
+        // WebViewインスタンスを生成
+        _webView = WebViewManager.Instance.CreateWebView(
+            width: _width,
+            height: _height,
+            enableDevTools: false
+        );
+
+        // WebViewの生成結果を確認
+        if (_webView == null)
+        {
+            Debug.LogError("WebViewの生成に失敗しました。");
+            return;
+        }
+
+        // 各機能の管理クラスを生成
+        InitializeControllers();
+
+        // ページ読み込み完了時の処理を登録
+        _webView.NavigationCompleted += OnNavigationCompleted;
+
+        // JavaScriptからのメッセージ受信処理を登録
+        _webView.MessageReceived += OnMessageReceived;
+
+        // WebViewの描画テクスチャをRawImageに設定
+        _webViewImage.texture = _webView.Texture;
+    }
+
+    /// <summary>
+    /// WebViewを破棄する
+    /// </summary>
+    private void OnDestroy()
+    {
+        // 記事判定処理を終了
+        _articleNavigationController?.Dispose();
+        _articleNavigationController = null;
+
+        if (_webView == null)
+        {
+            return;
+        }
+
+        // イベント登録を解除
+        _webView.NavigationCompleted -= OnNavigationCompleted;
+        _webView.MessageReceived -= OnMessageReceived;
+
+        // WebViewを破棄
+        _webView.Dispose();
+        _webView = null;
+    }
+
+    /// <summary>
+    /// WebViewの描画と表示状態を更新する
+    /// </summary>
+    private void Update()
+    {
+        _displayController?.Update();
+    }
+
+    /// <summary>
+    /// 初期ページを読み込む
+    /// </summary>
+    /// <returns>読み込み要求に成功した場合はtrue</returns>
+    public bool LoadInitialPage()
+    {
+        if (_webView == null || _webView.IsDestroyed)
+        {
+            Debug.LogWarning("WebViewが初期化されていません。");
+            return false;
+        }
+
+        // 初期ページを読み込む
+        bool result = _webView.Navigate(_initialUrl);
+
+        if (!result)
+        {
+            Debug.LogWarning(
+                $"初期ページの読み込みに失敗しました: {_initialUrl}");
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// 記事遷移の許可状態を設定する
+    /// </summary>
+    /// <param name="canNavigate">記事遷移を許可するか</param>
+    public void SetCanNavigate(bool canNavigate)
+    {
+        _articleNavigationController?.SetCanNavigate(canNavigate);
+    }
+
+    /// <summary>
+    /// WebViewにスクロール入力を送信する
+    /// </summary>
+    /// <param name="eventData">ポインターイベント情報</param>
+    public void SendScroll(PointerEventData eventData)
+    {
+        _inputController?.SendScroll(eventData);
+    }
+
+    /// <summary>
+    /// WebViewにマウスボタン押下を送信する
+    /// </summary>
+    public void SendPointerDown(PointerEventData eventData)
+    {
+        _inputController?.SendPointerDown(eventData);
+    }
+
+    /// <summary>
+    /// WebViewにマウスボタン解放を送信する
+    /// </summary>
+    public void SendPointerUp(PointerEventData eventData)
+    {
+        _inputController?.SendPointerUp(eventData);
+    }
+
+    /// <summary>
+    /// 前のページに戻る
+    /// </summary>
+    public void GoBack()
+    {
+        if (_webView == null || _webView.IsDestroyed)
+        {
+            return;
+        }
+
+        // 記事履歴を使用して前の記事へ戻る
+        _articleNavigationController?.GoBack();
+    }
+
+    /// <summary>
+    /// 各管理クラスを初期化する
+    /// </summary>
+    private void InitializeControllers()
+    {
+        // WebView表示管理クラスを生成
+        _displayController = new WikipediaWebViewDisplayController(
+            _webView
+        );
+
+        // WebView入力管理クラスを生成
+        _inputController = new WikipediaWebViewInputController(
+            _webViewImage,
+            _webView,
+            _scrollSensitivity
+        );
+
+        // Wikipedia記事遷移管理クラスを生成
+        _articleNavigationController =
+            new WikipediaArticleNavigationController(
+                _webView,
+                this
+            );
+    }
+
+    /// <summary>
+    /// ページ読み込み完了時の処理
+    /// <summary>
+    private void OnNavigationCompleted(string url, bool isSuccess)
+    {
+        // 記事遷移コントローラーに通知
+        _articleNavigationController?.OnNavigationCompleted(
+            url,
+            isSuccess
+        );
+
+        if (!isSuccess)
+        {
+            return;
+        }
+
+        // 遷移先URLをイベント通知
+        ArticleNavigated?.Invoke(url);
+    }
+
+    /// <summary>
+    /// JavaScriptから受信したメッセージを処理する
+    /// </summary>
+    /// <param name="message">受信したメッセージ</param>
+    private void OnMessageReceived(string message)
+    {
+        bool result = _articleNavigationController?.OnMessageReceived(
+            message,
+            HandleArticleValidationCompleted) ?? false;
+
+        // 記事判定を開始できなかった場合は失敗イベントを発火
+        if (!result)
+        {
+            ArticleValidationCompleted?.Invoke(false);
+        }
+    }
+
+    /// <summary>
+    /// 記事判定の完了結果を受け取る
+    /// </summary>
+    /// <param name="result">記事判定の成功状態</param>
+    private void HandleArticleValidationCompleted(bool result)
+    {
+        ArticleValidationCompleted?.Invoke(result);
+    }
+}

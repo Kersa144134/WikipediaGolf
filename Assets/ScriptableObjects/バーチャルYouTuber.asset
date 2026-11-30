@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b7cfe27cad6dfa84e8a637e4e5d43064, type: 3}
+  m_Name: "\u30D0\u30FC\u30C1\u30E3\u30EBYouTuber"
+  m_EditorClassIdentifier: Assembly-CSharp::WikipediaCategorySettings
+  _categoryName: "\u30D0\u30FC\u30C1\u30E3\u30EBYouTuber"
+  _excludedSubCategories:
+  - "\u30D0\u30FC\u30C1\u30E3\u30EBYouTuber\u95A2\u9023\u306E\u30C6\u30F3\u30D7\u30EC\u30FC\u30C8"
+  - "\u30D0\u30FC\u30C1\u30E3\u30EBYouTuber\u306B\u95A2\u3059\u308B\u30A4\u30D9\u30F3\u30C8"
+  - "\u30D0\u30FC\u30C1\u30E3\u30EBYouTuber\u306E\u97F3\u697D"
+  - "\u30D0\u30FC\u30C1\u30E3\u30EBYouTuber\u306E\u95A2\u4FC2\u8005"
+  - "\u30AD\u30BA\u30CA\u30A2\u30A4"
+  - "\u30D0\u30FC\u30C1\u30E3\u30EBYouTuber\u30B0\u30EB\u30FC\u30D7\u6240\u5C5E\u306E\u30D0\u30FC\u30C1\u30E3\u30EBYouTuber"
+  - "\u30D0\u30FC\u30C1\u30E3\u30EBYouTuber\u95A2\u9023\u306E\u7D44\u7E54"
+  - "\u30D0\u7F8E\u8089"
+  - "\u30D4\u30FC\u30CA\u30C3\u30C4\u304F\u3093"
+  - "\u30D0\u30FC\u30C1\u30E3\u30EBYouTuber\u306B\u95A2\u3059\u308B\u30E1\u30C7\u30A3\u30A2"
