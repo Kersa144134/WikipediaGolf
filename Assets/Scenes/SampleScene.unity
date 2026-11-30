@@ -834,7 +834,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: "Wikipedia\u30B4\u30EB\u30D5\n\u672D\u5E4C"
+  m_text: "Wikipedia\u30B4\u30EB\u30D5"
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: b4ec512600b00f64396b2f4592aa16fd, type: 2}
   m_sharedMaterial: {fileID: -11267043689562717, guid: b4ec512600b00f64396b2f4592aa16fd, type: 2}
