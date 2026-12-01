@@ -245,9 +245,7 @@ public class WikipediaArticleNavigationController
         BeginPendingNavigation(NavigationType.Article);
 
         // WebViewで記事遷移を実行
-        if (!_webView.NavigateToWikipediaArticle(
-            articleData.Url,
-            ARTICLE_NAMESPACE_ID))
+        if (!_webView.Navigate(articleData.Url))
         {
             CompletePendingNavigation();
         }
@@ -515,9 +513,7 @@ public class WikipediaArticleNavigationController
         }
 
         // 現在の記事へ戻す
-        if (!_webView.NavigateToWikipediaArticle(
-            _currentArticleUrl,
-            ARTICLE_NAMESPACE_ID))
+        if (!_webView.Navigate(_currentArticleUrl))
         {
             Debug.LogWarning(
                 $"直前の記事への復帰に失敗しました: {_currentArticleUrl}");
