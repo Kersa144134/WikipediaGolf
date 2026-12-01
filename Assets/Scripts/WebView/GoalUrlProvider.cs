@@ -69,20 +69,22 @@ public class GoalUrlProvider : MonoBehaviour
         GoalSelectionMode.DirectUrl;
 
     /// <summary>
-    /// 直接指定するゴールURL
+    /// 直接指定するゴールURL一覧
     /// </summary>
-    [Tooltip("直接指定するゴール記事URL")]
+    [Tooltip("直接指定するゴール記事URL一覧")]
     [SerializeField]
-    private string _goalUrl =
-        "https://ja.wikipedia.org/wiki/北海道情報専門学校";
+    private string[] _goalUrls =
+    {
+    "https://ja.wikipedia.org/wiki/北海道情報専門学校"
+};
 
     /// <summary>
-    /// Wikipediaカテゴリの探索設定
+    /// Wikipediaカテゴリの探索設定一覧
     /// </summary>
     [Header("カテゴリ設定")]
-    [Tooltip("カテゴリ名と除外サブカテゴリを管理する設定アセット")]
+    [Tooltip("カテゴリ名と除外サブカテゴリを管理する設定アセット一覧")]
     [SerializeField]
-    private WikipediaCategorySettings _categorySettings;
+    private WikipediaCategorySettings[] _categorySettings;
 
     /// <summary>
     /// カテゴリ探索クラス
@@ -93,6 +95,16 @@ public class GoalUrlProvider : MonoBehaviour
     /// カテゴリキャッシュ
     /// </summary>
     private WikipediaCategoryCache _categoryCache;
+
+    /// <summary>
+    /// 選択中の直接指定URLのインデックス
+    /// </summary>
+    private int _selectedUrlIndex;
+
+    /// <summary>
+    /// 選択中のカテゴリ設定のインデックス
+    /// </summary>
+    private int _selectedCategoryIndex;
 
     /// <summary>
     /// 抽選済みゴール記事URL
@@ -107,19 +119,30 @@ public class GoalUrlProvider : MonoBehaviour
         GoalCalculationState.NotStarted;
 
     /// <summary>
-    /// カテゴリ名
+    /// 現在のゴール決定方法
+    /// </summary>
+    public GoalSelectionMode SelectionMode => _selectionMode;
+
+    /// <summary>
+    /// 選択中のカテゴリ名
     /// </summary>
     private string CategoryName =>
-        _categorySettings != null
-            ? _categorySettings.CategoryName
+        _categorySettings != null &&
+        _selectedCategoryIndex >= 0 &&
+        _selectedCategoryIndex < _categorySettings.Length &&
+        _categorySettings[_selectedCategoryIndex] != null
+            ? _categorySettings[_selectedCategoryIndex].CategoryName
             : string.Empty;
 
     /// <summary>
-    /// 除外サブカテゴリ一覧
+    /// 選択中のカテゴリの除外サブカテゴリ一覧
     /// </summary>
     private IReadOnlyList<string> ExcludedSubCategories =>
-        _categorySettings != null
-            ? _categorySettings.ExcludedSubCategories
+        _categorySettings != null &&
+        _selectedCategoryIndex >= 0 &&
+        _selectedCategoryIndex < _categorySettings.Length &&
+        _categorySettings[_selectedCategoryIndex] != null
+            ? _categorySettings[_selectedCategoryIndex].ExcludedSubCategories
             : null;
 
     /// <summary>
@@ -219,6 +242,59 @@ public class GoalUrlProvider : MonoBehaviour
 
         _categoryCache = new WikipediaCategoryCache();
         _categoryCache.Load();
+    }
+
+    /// <summary>
+    /// 直接指定URLを選択する
+    /// </summary>
+    /// <param name="index">選択する配列インデックス</param>
+    /// <returns>選択に成功したか</returns>
+    public bool TrySelectDirectUrl(int index)
+    {
+        if (IsCalculating ||
+            _goalUrls == null ||
+            index < 0 ||
+            index >= _goalUrls.Length)
+        {
+            return false;
+        }
+
+        // 直接指定モードに切り替える
+        _selectionMode = GoalSelectionMode.DirectUrl;
+        _selectedUrlIndex = index;
+
+        // ゴール記事を再取得できる状態にする
+        _calculationState = GoalCalculationState.NotStarted;
+
+        return true;
+    }
+
+    /// <summary>
+    /// カテゴリ設定を選択する
+    /// </summary>
+    /// <param name="index">選択する配列インデックス</param>
+    /// <returns>選択に成功したか</returns>
+    public bool TrySelectCategory(int index)
+    {
+        if (IsCalculating ||
+            _categorySettings == null ||
+            index < 0 ||
+            index >= _categorySettings.Length ||
+            _categorySettings[index] == null ||
+            string.IsNullOrWhiteSpace(
+                _categorySettings[index].CategoryName))
+        {
+            return false;
+        }
+
+        // カテゴリ指定モードに切り替える
+        _selectionMode = GoalSelectionMode.Category;
+        _selectedCategoryIndex = index;
+
+        // ゴール記事を再取得できる状態にする
+        _calculationState = GoalCalculationState.NotStarted;
+
+        return true;
     }
 
     /// <summary>
@@ -352,22 +428,30 @@ public class GoalUrlProvider : MonoBehaviour
     }
 
     /// <summary>
-    /// 指定URLからゴール記事を取得する
+    /// 選択中のURLからゴール記事を取得する
     /// </summary>
     /// <returns>ゴール記事</returns>
     private GoalArticleData GetGoalArticleFromUrl()
     {
+        if (_goalUrls == null ||
+            _selectedUrlIndex < 0 ||
+            _selectedUrlIndex >= _goalUrls.Length)
+        {
+            throw new InvalidOperationException(
+                "ゴールURLが設定されていません。");
+        }
+
+        string goalUrl = _goalUrls[_selectedUrlIndex];
+
         if (!WikipediaUrlUtility.TryGetArticleTitle(
-            _goalUrl,
+            goalUrl,
             out string articleTitle))
         {
             throw new InvalidOperationException(
-                $"ゴールURLが正しくありません: {_goalUrl}");
+                $"ゴールURLが正しくありません: {goalUrl}");
         }
 
-        return new GoalArticleData(
-            articleTitle,
-            _goalUrl);
+        return new GoalArticleData(articleTitle, goalUrl);
     }
 
     /// <summary>

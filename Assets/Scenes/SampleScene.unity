@@ -2034,9 +2034,15 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 95ad7d92753986e43a3b630fa95e5520, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::GoalUrlProvider
-  _selectionMode: 1
-  _goalUrl: "https://ja.wikipedia.org/wiki/\u5317\u6D77\u9053\u60C5\u5831\u5C02\u9580\u5B66\u6821"
-  _categorySettings: {fileID: 11400000, guid: 99eff6f1dc2add944a3021f2b69e31c7, type: 2}
+  _selectionMode: 0
+  _goalUrls:
+  - "https://ja.wikipedia.org/wiki/\u5317\u6D77\u9053\u60C5\u5831\u5C02\u9580\u5B66\u6821"
+  - "https://ja.wikipedia.org/wiki/\u685C\u4E95\u653F\u535A"
+  - "https://ja.wikipedia.org/wiki/Unity_(\u30B2\u30FC\u30E0\u30A8\u30F3\u30B8\u30F3)"
+  _categorySettings:
+  - {fileID: 11400000, guid: 99eff6f1dc2add944a3021f2b69e31c7, type: 2}
+  - {fileID: 11400000, guid: 6dbfbaa694a9f5f47b3dc8173a0c2b70, type: 2}
+  - {fileID: 11400000, guid: f88bc89358bcbe74aa8e441cef4abe90, type: 2}
 --- !u!4 &1476955725
 Transform:
   m_ObjectHideFlags: 0

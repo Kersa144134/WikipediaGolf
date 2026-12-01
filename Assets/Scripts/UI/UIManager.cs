@@ -526,7 +526,7 @@ public class UIManager : MonoBehaviour
         _previousNavigationCount = navigationCount;
 
         _navigationCountText.SetText(
-            "‘JˆÚ‰ñ”\n{0:000} / {1:000}",
+            "‘JˆÚ‰ñ”\n{0:00} / {1:00}",
             navigationCount,
             _gameManager.NavigationLimit);
     }
