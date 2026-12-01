@@ -1,4 +1,3 @@
-
 // ======================================================
 // GameManager.cs
 // 作成者   : 高橋一翔
@@ -201,15 +200,33 @@ public class GameManager : MonoBehaviour
     private const int PINCH_REMAINING_NAVIGATION_COUNT = 20;
 
     /// <summary>
+    /// ゴール選択に使用する数字キーの最大値
+    /// </summary>
+    private const int MAX_GOAL_INDEX_KEY = 9;
+
+    /// <summary>
     /// 初期化処理
     /// </summary>
     private void Awake()
     {
         // 制限時間を確認
-        if (_timeLimit <= 0f)
+        if (float.IsNaN(_timeLimit) ||
+            float.IsInfinity(_timeLimit) ||
+            _timeLimit <= 0f)
         {
             Debug.LogError(
-                "制限時間は0より大きい値を設定してください。",
+                "制限時間には0より大きい有限値を設定してください。",
+                this);
+
+            enabled = false;
+            return;
+        }
+
+        // ページ遷移回数の上限を確認
+        if (_navigationLimit <= 0)
+        {
+            Debug.LogError(
+                "ページ遷移回数の上限は0より大きい値を設定してください。",
                 this);
 
             enabled = false;
@@ -273,7 +290,7 @@ public class GameManager : MonoBehaviour
             "GoalIndex",
             InputActionType.Button);
 
-        for (int i = 0; i <= 9; i++)
+        for (int i = 0; i <= MAX_GOAL_INDEX_KEY; i++)
         {
             _goalIndexAction.AddBinding(
                 $"<Keyboard>/{i}");
@@ -374,11 +391,8 @@ public class GameManager : MonoBehaviour
                     "ゴール記事の算出が完了していません。");
             }
 
-            // ゴール記事のURLを設定
-            _goalArticleUrl = goalArticle.Url;
-
-            // ゴール記事のタイトルを設定して通知
-            SetGoalArticleTitle(goalArticle.Title);
+            // 取得したゴール記事を反映
+            ApplyGoalArticle(goalArticle);
 
             // ゴール記事の取得完了
             _isGoalArticleReady = true;
@@ -505,8 +519,10 @@ public class GameManager : MonoBehaviour
     /// </summary>
     private async UniTaskVoid ChangeGoalSelectionAsync()
     {
-        // 多重実行を防止
-        if (_isRerolling)
+        // 多重実行やゲーム開始後の処理を防止
+        if (_isRerolling ||
+            _isValidatingGoal ||
+            _hasGameStarted)
         {
             return;
         }
@@ -526,11 +542,8 @@ public class GameManager : MonoBehaviour
                 return;
             }
 
-            // ゴール記事のURLを更新
-            _goalArticleUrl = goalArticle.Url;
-
-            // ゴール記事のタイトルを設定して通知
-            SetGoalArticleTitle(goalArticle.Title);
+            // 選択したゴール記事を反映
+            ApplyGoalArticle(goalArticle);
         }
         catch (OperationCanceledException)
         {
@@ -565,7 +578,6 @@ public class GameManager : MonoBehaviour
         ValidateGoalAndStartGameAsync().Forget();
     }
 
-
     /// <summary>
     /// ゴール記事を検証してゲームを開始する
     /// </summary>
@@ -598,9 +610,8 @@ public class GameManager : MonoBehaviour
             // 正式な記事情報を取得
             GoalArticleData articleData = canonicalArticle.Value;
 
-            // 正式な記事情報に差し替え
-            _goalArticleUrl = articleData.Url;
-            SetGoalArticleTitle(articleData.Title);
+            // 正式なゴール記事情報を反映
+            ApplyGoalArticle(articleData);
 
             // ゲーム状態を初期化
             _remainingTime = _timeLimit;
@@ -661,6 +672,19 @@ public class GameManager : MonoBehaviour
         // ゲーム終了イベントを発行
         MessageBroker.Default.Publish(
             new GameEndedMessage(isClear));
+    }
+
+    /// <summary>
+    /// ゴール記事情報を更新する
+    /// </summary>
+    /// <param name="articleData">更新するゴール記事情報</param>
+    private void ApplyGoalArticle(GoalArticleData articleData)
+    {
+        // ゴール記事のURLを更新
+        _goalArticleUrl = articleData.Url;
+
+        // ゴール記事のタイトルを設定して通知
+        SetGoalArticleTitle(articleData.Title);
     }
 
     /// <summary>
@@ -737,12 +761,13 @@ public class GameManager : MonoBehaviour
     /// </summary>
     private void OnRerollRequested()
     {
-        // ゲーム開始前以外は無視
+        // ゲーム開始前以外や処理中の場合は無視
         if (_hasGameStarted ||
             _isGameActive ||
             _isGameOver ||
             _isGameClear ||
-            _isRerolling)
+            _isRerolling ||
+            _isValidatingGoal)
         {
             return;
         }
@@ -771,8 +796,10 @@ public class GameManager : MonoBehaviour
     /// </summary>
     private async UniTaskVoid RerollGoalArticleAsync()
     {
-        // 多重実行を防止
-        if (_isRerolling)
+        // 多重実行やゲーム開始後の処理を防止
+        if (_isRerolling ||
+            _isValidatingGoal ||
+            _hasGameStarted)
         {
             return;
         }
@@ -792,11 +819,8 @@ public class GameManager : MonoBehaviour
                 return;
             }
 
-            // ゴール記事のURLを更新
-            _goalArticleUrl = goalArticle.Url;
-
-            // ゴール記事のタイトルを設定して通知
-            SetGoalArticleTitle(goalArticle.Title);
+            // 再抽選したゴール記事を反映
+            ApplyGoalArticle(goalArticle);
         }
         catch (OperationCanceledException)
         {

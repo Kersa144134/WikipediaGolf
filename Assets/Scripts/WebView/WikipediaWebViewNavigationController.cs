@@ -6,6 +6,7 @@
 // ======================================================
 
 using System;
+using System.Diagnostics;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.EventSystems;
@@ -16,6 +17,20 @@ using WebViewToolkit;
 /// </summary>
 public class WikipediaWebViewNavigationController : MonoBehaviour
 {
+    [Header("デバッグ表示設定")]
+
+    /// <summary>
+    /// 読み込み時間の表示を有効にするか
+    /// </summary>
+    [Tooltip("WebViewの読み込み時間を画面上に表示する")]
+    [SerializeField]
+    private bool _showNavigationDebug = true;
+
+    /// <summary>
+    /// 読み込み時間の表示内容
+    /// </summary>
+    private string _navigationDebugText = "Navigation: Waiting...";
+    
     [Header("WebView表示設定")]
 
     /// <summary>
@@ -59,6 +74,16 @@ public class WikipediaWebViewNavigationController : MonoBehaviour
     private float _scrollSensitivity = 1.0f;
 
     /// <summary>
+    /// ページ読み込み時間の計測用
+    /// </summary>
+    private readonly Stopwatch _navigationStopwatch = new Stopwatch();
+
+    /// <summary>
+    /// 遷移計測番号
+    /// </summary>
+    private int _navigationSequence;
+
+    /// <summary>
     /// WebViewインスタンス
     /// </summary>
     private WebViewInstance _webView;
@@ -66,7 +91,7 @@ public class WikipediaWebViewNavigationController : MonoBehaviour
     /// <summary>
     /// WebView表示管理クラス
     /// </summary>
-    private WikipediaWebViewDisplayController _displayController;
+    private WikipediaWebViewDisplayController _displayController = new WikipediaWebViewDisplayController();
 
     /// <summary>
     /// WebView入力管理クラス
@@ -114,13 +139,13 @@ public class WikipediaWebViewNavigationController : MonoBehaviour
         // 表示先のRawImageが設定されているか確認
         if (_webViewImage == null)
         {
-            Debug.LogError("RawImageが設定されていません。");
+            UnityEngine.Debug.LogError("RawImageが設定されていません。");
             return;
         }
 
         if (WebViewManager.Instance == null)
         {
-            Debug.LogError("WebViewManagerが初期化されていません。");
+            UnityEngine.Debug.LogError("WebViewManagerが初期化されていません。");
             return;
         }
 
@@ -134,7 +159,7 @@ public class WikipediaWebViewNavigationController : MonoBehaviour
         // WebViewの生成結果を確認
         if (_webView == null)
         {
-            Debug.LogError("WebViewの生成に失敗しました。");
+            UnityEngine.Debug.LogError("WebViewの生成に失敗しました。");
             return;
         }
 
@@ -190,7 +215,7 @@ public class WikipediaWebViewNavigationController : MonoBehaviour
     {
         if (_webView == null || _webView.IsDestroyed)
         {
-            Debug.LogWarning("WebViewが初期化されていません。");
+            UnityEngine.Debug.LogWarning("WebViewが初期化されていません。");
             return false;
         }
 
@@ -199,7 +224,7 @@ public class WikipediaWebViewNavigationController : MonoBehaviour
 
         if (!result)
         {
-            Debug.LogWarning(
+            UnityEngine.Debug.LogWarning(
                 $"初期ページの読み込みに失敗しました: {_initialUrl}");
         }
 
@@ -274,11 +299,6 @@ public class WikipediaWebViewNavigationController : MonoBehaviour
     /// </summary>
     private void InitializeControllers()
     {
-        // WebView表示管理クラスを生成
-        _displayController = new WikipediaWebViewDisplayController(
-            _webView
-        );
-
         // WebView入力管理クラスを生成
         _inputController = new WikipediaWebViewInputController(
             _webViewImage,
@@ -298,7 +318,23 @@ public class WikipediaWebViewNavigationController : MonoBehaviour
     /// <param name="isSuccess">読み込み成功状態</param>
     private void OnNavigationCompleted(string url, bool isSuccess)
     {
-        // 記事遷移コントローラーに読み込み結果を通知
+        // 計測を終了
+        _navigationStopwatch.Stop();
+
+        // 計測結果を更新
+        double elapsedMilliseconds =
+            _navigationStopwatch.Elapsed.TotalMilliseconds;
+
+        _navigationDebugText =
+            $"Navigation: {(isSuccess ? "Success" : "Failed")}\n" +
+            $"Sequence: {_navigationSequence}\n" +
+            $"Elapsed: {elapsedMilliseconds:F2} ms\n" +
+            $"URL: {url}";
+
+        UnityEngine.Debug.Log(
+            $"[WebView] {_navigationDebugText}"
+        );
+
         bool isValidArticle =
             _articleNavigationController?.OnNavigationCompleted(
                 url,
@@ -310,7 +346,6 @@ public class WikipediaWebViewNavigationController : MonoBehaviour
             return;
         }
 
-        // 有効な記事への遷移完了を通知
         ArticleNavigated?.Invoke(url);
     }
 
@@ -320,6 +355,9 @@ public class WikipediaWebViewNavigationController : MonoBehaviour
     /// <param name="message">受信したメッセージ</param>
     private void OnMessageReceived(string message)
     {
+        // メッセージ受信ごとに計測をリセット
+        StartNavigationMeasurement();
+
         bool isHandled =
             _articleNavigationController?.OnMessageReceived(
                 message,
@@ -329,8 +367,30 @@ public class WikipediaWebViewNavigationController : MonoBehaviour
         // コントローラー側で処理されなかった場合のみ失敗を通知
         if (!isHandled)
         {
+            _navigationStopwatch.Stop();
+
+            _navigationDebugText =
+                $"Navigation: Rejected\n" +
+                $"Sequence: {_navigationSequence}\n" +
+                $"Elapsed: {_navigationStopwatch.Elapsed.TotalMilliseconds:F2} ms";
+
             ArticleValidationCompleted?.Invoke(false);
         }
+    }
+
+    /// <summary>
+    /// ページ遷移の計測を開始する
+    /// </summary>
+    private void StartNavigationMeasurement()
+    {
+        _navigationSequence++;
+        _navigationStopwatch.Restart();
+
+        _navigationDebugText = "Navigation: Loading...";
+
+        UnityEngine.Debug.Log(
+            $"[WebView] Navigation Start: {_navigationSequence}"
+        );
     }
 
     /// <summary>
@@ -340,5 +400,34 @@ public class WikipediaWebViewNavigationController : MonoBehaviour
     private void HandleArticleValidationCompleted(bool result)
     {
         ArticleValidationCompleted?.Invoke(result);
+    }
+
+    /// <summary>
+    /// WebViewのデバッグ情報を画面上に表示する
+    /// </summary>
+    private void OnGUI()
+    {
+        if (!_showNavigationDebug)
+        {
+            return;
+        }
+
+        // 表示スタイルを設定
+        GUIStyle style = new GUIStyle(GUI.skin.box)
+        {
+            fontSize = 16,
+            alignment = TextAnchor.UpperLeft,
+            wordWrap = true,
+            padding = new RectOffset(10, 10, 10, 10)
+        };
+
+        style.normal.textColor = Color.white;
+
+        // 画面左上にデバッグ情報を表示
+        GUI.Box(
+            new Rect(10, 10, 600, 100),
+            _navigationDebugText,
+            style
+        );
     }
 }

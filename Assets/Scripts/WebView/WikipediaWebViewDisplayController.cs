@@ -14,20 +14,6 @@ using WebViewToolkit;
 public class WikipediaWebViewDisplayController
 {
     /// <summary>
-    /// WebViewインスタンス
-    /// </summary>
-    private readonly WebViewInstance _webView;
-
-    /// <summary>
-    /// 表示管理クラスを生成する
-    /// </summary>
-    public WikipediaWebViewDisplayController(
-        WebViewInstance webView)
-    {
-        _webView = webView;
-    }
-
-    /// <summary>
     /// WebViewの描画を更新する
     /// </summary>
     public void Update()
