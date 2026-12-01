@@ -32,14 +32,21 @@ public class WikipediaWebViewInputHandler : MonoBehaviour
     /// <summary>
     /// クリック操作に使用する入力アクション
     /// </summary>
+    [Header("入力アクション設定")]
     [SerializeField]
     private InputActionReference _clickAction;
 
     /// <summary>
-    /// キャンセル操作に使用する入力アクション
+    /// 戻る操作に使用する入力アクション
     /// </summary>
     [SerializeField]
-    private InputActionReference _cancelAction;
+    private InputActionReference _backAction;
+
+    /// <summary>
+    /// 進む操作に使用する入力アクション
+    /// </summary>
+    [SerializeField]
+    private InputActionReference _forwardAction;
 
     /// <summary>
     /// スクロール操作に使用する入力アクション
@@ -119,14 +126,19 @@ public class WikipediaWebViewInputHandler : MonoBehaviour
             _clickAction.action.canceled += OnClick;
         }
 
+        if (_backAction != null)
+        {
+            _backAction.action.performed += OnBack;
+        }
+
+        if (_forwardAction != null)
+        {
+            _forwardAction.action.performed += OnForward;
+        }
+
         if (_scrollAction != null)
         {
             _scrollAction.action.performed += OnScroll;
-        }
-
-        if (_cancelAction != null)
-        {
-            _cancelAction.action.performed += OnCancel;
         }
 
         // 再読み込み入力を有効化
@@ -154,14 +166,19 @@ public class WikipediaWebViewInputHandler : MonoBehaviour
             _clickAction.action.canceled -= OnClick;
         }
 
+        if (_backAction != null)
+        {
+            _backAction.action.performed -= OnBack;
+        }
+
+        if (_forwardAction != null)
+        {
+            _forwardAction.action.performed -= OnForward;
+        }
+
         if (_scrollAction != null)
         {
             _scrollAction.action.performed -= OnScroll;
-        }
-
-        if (_cancelAction != null)
-        {
-            _cancelAction.action.performed -= OnCancel;
         }
 
         // 再読み込み入力の状態をリセット
@@ -171,11 +188,19 @@ public class WikipediaWebViewInputHandler : MonoBehaviour
     }
 
     /// <summary>
-    /// キャンセル入力で前のページに戻る
+    /// 戻る入力で前のページに戻る
     /// </summary>
-    private void OnCancel(InputAction.CallbackContext context)
+    private void OnBack(InputAction.CallbackContext context)
     {
         _webViewNavigationController?.GoBack();
+    }
+
+    /// <summary>
+    /// 進む入力で次のページに進む
+    /// </summary>
+    private void OnForward(InputAction.CallbackContext context)
+    {
+        _webViewNavigationController?.GoForward();
     }
 
     /// <summary>

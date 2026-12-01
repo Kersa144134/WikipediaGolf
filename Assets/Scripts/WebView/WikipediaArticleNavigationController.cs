@@ -2,15 +2,12 @@
 // WikipediaArticleNavigationController.cs
 // 作成者   : 高橋一翔
 // 作成日時 : 2026-11-27
-// 更新日時 : 2026-11-27
+// 更新日時 : 2026-12-01
 // ======================================================
 
 using System;
-using System.Collections;
-using System.Collections.Generic;
-using UnityEngine;
-using UnityEngine.Networking;
 using WebViewToolkit;
+using UnityEngine;
 
 /// <summary>
 /// Wikipediaの記事判定とページ遷移を管理する
@@ -18,14 +15,20 @@ using WebViewToolkit;
 public class WikipediaArticleNavigationController
 {
     /// <summary>
+    /// 記事遷移の種類
+    /// </summary>
+    private enum NavigationType
+    {
+        None,
+        Article,
+        Back,
+        Forward
+    }
+
+    /// <summary>
     /// WebViewインスタンス
     /// </summary>
     private readonly WebViewInstance _webView;
-
-    /// <summary>
-    /// コルーチン実行元
-    /// </summary>
-    private readonly MonoBehaviour _coroutineRunner;
 
     /// <summary>
     /// ページ遷移回数の管理クラス
@@ -43,16 +46,29 @@ public class WikipediaArticleNavigationController
     private bool _canNavigate;
 
     /// <summary>
-    /// クリックイベントの登録状態
+    /// 破棄状態
     /// </summary>
-    private bool _isClickHandlerInstalled;
+    private bool _isDisposed;
 
     /// <summary>
-    /// 検証済み記事のキャッシュ
-    /// キーは遷移元の記事タイトル、値はAPIで確定した記事タイトル
+    /// 記事遷移の実行中状態
     /// </summary>
-    private readonly Dictionary<string, string> _validatedArticles =
-        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    private bool _isNavigationPending;
+
+    /// <summary>
+    /// 実行中の遷移種別
+    /// </summary>
+    private NavigationType _pendingNavigationType;
+
+    /// <summary>
+    /// 現在表示している記事のURL
+    /// </summary>
+    private string _currentArticleUrl;
+
+    /// <summary>
+    /// 現在表示している記事タイトル
+    /// </summary>
+    private string _currentArticleTitle;
 
     /// <summary>
     /// ページ遷移回数
@@ -73,22 +89,6 @@ public class WikipediaArticleNavigationController
         _articleHistory?.GameHistoryText ?? string.Empty;
 
     /// <summary>
-    /// 記事判定中のコルーチン
-    /// </summary>
-    private Coroutine _articleValidationCoroutine;
-
-    /// <summary>
-    /// Wikipedia APIのURL
-    /// </summary>
-    private const string API_URL =
-        "https://ja.wikipedia.org/w/api.php";
-
-    /// <summary>
-    /// 通常記事の名前空間ID
-    /// </summary>
-    private const int ARTICLE_NAMESPACE_ID = 0;
-
-    /// <summary>
     /// JavaScriptから受信する登録完了メッセージ
     /// </summary>
     private const string CLICK_HANDLER_INSTALLED =
@@ -101,16 +101,17 @@ public class WikipediaArticleNavigationController
         "article-navigation-rejected";
 
     /// <summary>
+    /// 通常記事の名前空間ID
+    /// </summary>
+    private const int ARTICLE_NAMESPACE_ID = 0;
+
+    /// <summary>
     /// コンストラクタ
     /// </summary>
     /// <param name="webView">WebViewインスタンス</param>
-    /// <param name="coroutineRunner">コルーチン実行元</param>
-    public WikipediaArticleNavigationController(
-        WebViewInstance webView,
-        MonoBehaviour coroutineRunner)
+    public WikipediaArticleNavigationController(WebViewInstance webView)
     {
         _webView = webView;
-        _coroutineRunner = coroutineRunner;
 
         _navigationCount = new WikipediaNavigationCount();
         _articleHistory = new ArticleHistoryController();
@@ -122,22 +123,28 @@ public class WikipediaArticleNavigationController
     /// <param name="url">初期記事のURL</param>
     public void SetInitialArticle(string url)
     {
-        if (!WikipediaUrlUtility.TryGetArticleTitle(
+        if (!WikipediaArticleValidator.TryValidateArticleUrl(
             url,
-            out string articleTitle))
+            out GoalArticleData articleData))
         {
             Debug.LogWarning(
                 $"初期記事のURLが不正です: {url}");
+
             return;
         }
 
         // 初期記事を履歴に登録
-        _articleHistory.AddTitle(articleTitle);
+        _articleHistory.AddTitle(articleData.Title);
+
+        // 現在の記事情報を更新
+        _currentArticleTitle = articleData.Title;
+        _currentArticleUrl = articleData.Url;
     }
 
     /// <summary>
     /// 記事遷移の許可状態を設定する
     /// </summary>
+    /// <param name="canNavigate">記事遷移の許可状態</param>
     public void SetCanNavigate(bool canNavigate)
     {
         _canNavigate = canNavigate;
@@ -148,104 +155,139 @@ public class WikipediaArticleNavigationController
     /// </summary>
     /// <param name="url">読み込み先URL</param>
     /// <param name="isSuccess">読み込み成功状態</param>
-    public void OnNavigationCompleted(string url, bool isSuccess)
+    /// <returns>有効な記事への遷移が完了した場合はtrue</returns>
+    public bool OnNavigationCompleted(string url, bool isSuccess)
     {
         if (!isSuccess)
         {
-            return;
+            if (_isNavigationPending)
+            {
+                CompletePendingNavigation();
+                RestoreCurrentArticle();
+            }
+
+            return false;
         }
 
-        // クリックイベントの登録状態をリセット
-        _isClickHandlerInstalled = false;
+        // 遷移種別に応じて完了処理を実行
+        if (_isNavigationPending)
+        {
+            bool isValidArticle = _pendingNavigationType switch
+            {
+                NavigationType.Article =>
+                    CompleteArticleNavigation(url),
+
+                NavigationType.Back =>
+                    CompleteHistoryNavigation(url, true),
+
+                NavigationType.Forward =>
+                    CompleteHistoryNavigation(url, false),
+
+                _ => false
+            };
+
+            // JavaScriptを登録
+            InjectLinkClickHandler();
+
+            return isValidArticle;
+        }
 
         // 初期記事が未登録の場合は履歴に追加
-        if (string.IsNullOrEmpty(RecentHistoryText))
+        if (string.IsNullOrEmpty(_currentArticleTitle))
         {
             SetInitialArticle(url);
+
+            // 初期記事が登録されたか確認
+            if (string.IsNullOrEmpty(_currentArticleTitle))
+            {
+                InjectLinkClickHandler();
+                return false;
+            }
+
+            InjectLinkClickHandler();
+            return true;
         }
 
         // JavaScriptを登録
         InjectLinkClickHandler();
+
+        return false;
     }
 
     /// <summary>
     /// JavaScriptから受信したメッセージを処理する
     /// </summary>
     /// <param name="message">受信したメッセージ</param>
-    /// <param name="onCompleted">記事判定の完了結果</param>
-    /// <returns>記事判定を開始できた場合はtrue</returns>
+    /// <param name="onCompleted">記事判定完了時のコールバック</param>
+    /// <returns>メッセージを処理した場合はtrue</returns>
     public bool OnMessageReceived(
         string message,
         Action<bool> onCompleted)
     {
-        // JavaScript側で拒否された記事遷移を処理
+        // 記事遷移が可能か確認
+        if (!CanNavigate())
+        {
+            return false;
+        }
+
+        // JavaScriptの登録完了メッセージを処理
+        if (message == CLICK_HANDLER_INSTALLED)
+        {
+            return true;
+        }
+
+        // JavaScriptの遷移拒否メッセージを処理
         if (message == ARTICLE_NAVIGATION_REJECTED)
         {
             onCompleted?.Invoke(false);
             return true;
         }
-        
-        // 登録完了メッセージを処理
-        if (message == CLICK_HANDLER_INSTALLED)
+
+        // 遷移中の二重操作を防止
+        if (_isNavigationPending)
         {
-            _isClickHandlerInstalled = true;
+            onCompleted?.Invoke(false);
             return true;
         }
 
-        if (!_isClickHandlerInstalled)
-        {
-            // 登録状態は診断用とし、URL処理は継続する
-            Debug.LogWarning("クリックイベントの登録完了通知より先にURLを受信しました。");
-        }
-
-        if (!CanNavigate())
-        {
-            Debug.LogWarning("記事遷移が許可されていません。");
-            return false;
-        }
-
-        // URLの基本形式を確認
-        if (!WikipediaUrlUtility.TryGetArticleTitle(
+        // URLをローカル検証
+        if (!WikipediaArticleValidator.TryValidateArticleUrl(
             message,
-            out string articleTitle))
+            out GoalArticleData articleData))
         {
-            Debug.Log($"記事URLではないため遷移を禁止しました: {message}");
-            return false;
+            onCompleted?.Invoke(false);
+            return true;
         }
 
-        // 前回の判定が完了していない場合は重複処理を防止
-        if (_articleValidationCoroutine != null)
+        // 同じ記事の場合はジャンプ数と履歴を変更しない
+        if (string.Equals(
+            _currentArticleTitle,
+            articleData.Title,
+            StringComparison.OrdinalIgnoreCase))
         {
-            Debug.Log($"記事判定中のためクリックを無視しました: {articleTitle}");
-            return false;
+            // 現在の記事URLのみ更新
+            _currentArticleUrl = articleData.Url;
+
+            // 記事判定の成功を通知
+            onCompleted?.Invoke(true);
+
+            return true;
         }
 
-        // 検証済み記事の場合はAPI通信を省略
-        if (_validatedArticles.TryGetValue(
-            articleTitle,
-            out string cachedTitle))
+        // 記事判定の成功を通知
+        onCompleted?.Invoke(true);
+
+        // 遷移完了待ち状態にする
+        _isNavigationPending = true;
+        _pendingNavigationType = NavigationType.Article;
+
+        // WebViewで記事遷移を実行
+        if (!_webView.NavigateToWikipediaArticle(
+            articleData.Url,
+            ARTICLE_NAMESPACE_ID))
         {
-            bool result = NavigateValidatedArticle(
-                message,
-                cachedTitle);
-
-            onCompleted?.Invoke(result);
-            return result;
-        }
-
-        // Wikipedia APIによる記事判定を開始
-        _articleValidationCoroutine =
-            _coroutineRunner.StartCoroutine(
-                RequestArticleValidation(
-                    message,
-                    articleTitle,
-                    onCompleted));
-
-        // コルーチンを開始できたか確認
-        if (_articleValidationCoroutine == null)
-        {
-            Debug.LogWarning("記事判定コルーチンを開始できませんでした。");
-            return false;
+            CompletePendingNavigation();
+            return true;
         }
 
         return true;
@@ -258,25 +300,53 @@ public class WikipediaArticleNavigationController
     public bool GoBack()
     {
         if (!CanNavigate() ||
-            !_articleHistory.TryGetPreviousTitle(out string previousTitle))
+            _isNavigationPending ||
+            !_articleHistory.CanGoBack ||
+            !_webView.CanGoBack())
         {
             return false;
         }
 
-        // 戻り先の記事URLを生成
-        string previousUrl =
-            $"https://ja.wikipedia.org/wiki/{Uri.EscapeDataString(previousTitle.Replace(' ', '_'))}";
+        // 戻る操作の完了待ち状態にする
+        _isNavigationPending = true;
+        _pendingNavigationType = NavigationType.Back;
 
-        // 通常記事への遷移を実行
-        if (!_webView.NavigateToWikipediaArticle(
-            previousUrl,
-            ARTICLE_NAMESPACE_ID))
+        // WebViewの履歴を使用して前の記事へ戻る
+        if (!_webView.GoBack())
+        {
+            CompletePendingNavigation();
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 次の記事へ進む
+    /// </summary>
+    /// <returns>進むことができたか</returns>
+    public bool GoForward()
+    {
+        if (!CanNavigate() ||
+            _isNavigationPending ||
+            !_articleHistory.CanGoForward ||
+            !_webView.CanGoForward())
         {
             return false;
         }
 
-        // WebViewの遷移要求に成功した場合のみ履歴を戻す
-        return _articleHistory.GoBack();
+        // 進む操作の完了待ち状態にする
+        _isNavigationPending = true;
+        _pendingNavigationType = NavigationType.Forward;
+
+        // WebViewの履歴を使用して次の記事へ進む
+        if (!_webView.GoForward())
+        {
+            CompletePendingNavigation();
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -284,7 +354,16 @@ public class WikipediaArticleNavigationController
     /// </summary>
     public void Dispose()
     {
-        StopArticleValidation();
+        if (_isDisposed)
+        {
+            return;
+        }
+
+        _isDisposed = true;
+        _canNavigate = false;
+
+        // 遷移完了待ち状態を解除
+        CompletePendingNavigation();
     }
 
     /// <summary>
@@ -300,174 +379,135 @@ public class WikipediaArticleNavigationController
     }
 
     /// <summary>
-    /// Wikipedia APIで記事情報を取得する
+    /// 通常遷移の完了時に記事を検証する
     /// </summary>
-    /// <param name="url">遷移先URL</param>
-    /// <param name="articleTitle">記事名</param>
-    /// <param name="onCompleted">記事判定の完了結果</param>
-    private IEnumerator RequestArticleValidation(
-        string url,
-        string articleTitle,
-        Action<bool> onCompleted)
+    /// <param name="url">実際の遷移先URL</param>
+    /// <returns>有効な記事への遷移が完了した場合はtrue</returns>
+    private bool CompleteArticleNavigation(string url)
     {
-        const int MAX_RETRY_COUNT = 3;
-        bool result = false;
-
-        // Wikipedia APIのリクエストURLを作成
-        string requestUrl =
-            $"{API_URL}?action=query" +
-            $"&titles={UnityWebRequest.EscapeURL(articleTitle)}" +
-            "&redirects=1&format=json&formatversion=2";
-
-        for (int attempt = 0; attempt < MAX_RETRY_COUNT; attempt++)
-        {
-            using (UnityWebRequest request = UnityWebRequest.Get(requestUrl))
-            {
-                // アプリケーションを識別できるUser-Agentを設定
-                request.SetRequestHeader(
-                    "User-Agent",
-                    "WikipediaGolfGame/1.0");
-
-                yield return request.SendWebRequest();
-
-                if (request.result == UnityWebRequest.Result.Success)
-                {
-                    // APIレスポンスを解析
-                    WikipediaApiResponse response = null;
-
-                    try
-                    {
-                        response = JsonUtility.FromJson<WikipediaApiResponse>(
-                            request.downloadHandler.text);
-                    }
-                    catch (Exception exception)
-                    {
-                        Debug.LogWarning(
-                            $"Wikipedia APIの解析に失敗しました: {exception.Message}");
-                    }
-
-                    result = ValidateArticle(
-                        url,
-                        articleTitle,
-                        response);
-
-                    break;
-                }
-
-                // 429の場合は待機して再試行
-                if (request.responseCode == 429 &&
-                    attempt < MAX_RETRY_COUNT - 1)
-                {
-                    float waitTime = Mathf.Pow(2f, attempt + 1);
-
-                    Debug.LogWarning(
-                        $"Wikipedia APIのアクセス制限に達しました。{waitTime}秒後に再試行します。");
-
-                    yield return new WaitForSecondsRealtime(waitTime);
-                    continue;
-                }
-
-                Debug.LogWarning(
-                    $"Wikipedia API通信に失敗しました: {request.error}");
-
-                break;
-            }
-        }
-
-        // コルーチンの実行状態をリセット
-        _articleValidationCoroutine = null;
-
-        // 判定結果を通知
-        onCompleted?.Invoke(result);
-    }
-
-    /// <summary>
-    /// APIレスポンスから通常記事か判定して遷移させる
-    /// </summary>
-    /// <param name="url">遷移先URL</param>
-    /// <param name="articleTitle">記事名</param>
-    /// <param name="response">Wikipedia APIのレスポンス</param>
-    /// <returns>記事判定と遷移に成功した場合はtrue</returns>
-    private bool ValidateArticle(
-        string url,
-        string articleTitle,
-        WikipediaApiResponse response)
-    {
-        // ページ情報の取得結果を確認
-        if (response?.query?.pages == null ||
-            response.query.pages.Length == 0 ||
-            response.query.pages[0] == null)
-        {
-            Debug.LogWarning(
-                "Wikipedia APIからページ情報を取得できませんでした。");
-            return false;
-        }
-
-        WikipediaPageData page = response.query.pages[0];
-
-        // 通常記事以外への遷移を禁止
-        if (page.ns != ARTICLE_NAMESPACE_ID)
-        {
-            Debug.Log(
-                $"通常記事以外のため遷移を禁止しました: {url}");
-            return false;
-        }
-
-        if (!CanNavigate())
-        {
-            return false;
-        }
-
-        // APIから取得した記事タイトルを使用
-        string resolvedTitle = string.IsNullOrWhiteSpace(page.title)
-            ? articleTitle
-            : page.title;
-
-        // 通常記事への遷移
-        if (!NavigateValidatedArticle(url, resolvedTitle))
-        {
-            return false;
-        }
-
-        // 検証済み記事としてキャッシュ
-        _validatedArticles[articleTitle] = resolvedTitle;
-
-        return true;
-    }
-
-    /// <summary>
-    /// 検証済みの通常記事へ遷移する
-    /// </summary>
-    /// <param name="url">遷移先URL</param>
-    /// <param name="articleTitle">記事タイトル</param>
-    /// <returns>遷移に成功した場合はtrue</returns>
-    private bool NavigateValidatedArticle(
-        string url,
-        string articleTitle)
-    {
-        // 記事遷移が可能か確認
-        if (!CanNavigate())
-        {
-            return false;
-        }
-
-        // 通常記事への遷移を実行
-        if (!_webView.NavigateToWikipediaArticle(
+        // 遷移先の最終URLをローカル検証
+        if (!WikipediaArticleValidator.TryValidateArticleUrl(
             url,
-            ARTICLE_NAMESPACE_ID))
+            out GoalArticleData articleData))
         {
             Debug.LogWarning(
-                $"通常記事への遷移に失敗しました: {url}");
+                $"通常記事以外への遷移を拒否しました: {url}");
+
+            CompletePendingNavigation();
+            RestoreCurrentArticle();
             return false;
         }
 
-        // ページ遷移回数を加算
+        // 記事遷移が許可されているか確認
+        if (!CanNavigate())
+        {
+            CompletePendingNavigation();
+            return false;
+        }
+
+        // 同じ記事の場合はジャンプ数と履歴を変更しない
+        if (string.Equals(
+            _currentArticleTitle,
+            articleData.Title,
+            StringComparison.OrdinalIgnoreCase))
+        {
+            CompletePendingNavigation();
+            return false;
+        }
+
+        // ジャンプ数を加算
         _navigationCount.Increment();
 
         // 記事履歴に追加
-        _articleHistory.AddTitle(articleTitle);
+        _articleHistory.AddTitle(articleData.Title);
+
+        // 現在の記事情報を更新
+        _currentArticleTitle = articleData.Title;
+        _currentArticleUrl = articleData.Url;
+
+        // 遷移完了を通知
+        CompletePendingNavigation();
 
         return true;
+    }
+
+    /// <summary>
+    /// 戻る・進む操作の遷移完了を処理する
+    /// </summary>
+    /// <param name="url">実際の遷移先URL</param>
+    /// <param name="isBack">戻る操作かどうか</param>
+    /// <returns>有効な記事への遷移が完了した場合はtrue</returns>
+    private bool CompleteHistoryNavigation(
+        string url,
+        bool isBack)
+    {
+        // 遷移先の記事URLを検証
+        if (!WikipediaArticleValidator.TryValidateArticleUrl(
+            url,
+            out GoalArticleData articleData))
+        {
+            CompletePendingNavigation();
+            RestoreCurrentArticle();
+            return false;
+        }
+
+        // 記事遷移が許可されているか確認
+        if (!CanNavigate())
+        {
+            CompletePendingNavigation();
+            return false;
+        }
+
+        // 履歴を移動
+        bool isHistoryUpdated = isBack
+            ? _articleHistory.GoBack()
+            : _articleHistory.GoForward();
+
+        if (!isHistoryUpdated)
+        {
+            CompletePendingNavigation();
+            RestoreCurrentArticle();
+            return false;
+        }
+
+        // 現在の記事情報を更新
+        _currentArticleTitle = articleData.Title;
+        _currentArticleUrl = articleData.Url;
+
+        // 遷移完了待ち状態を解除
+        CompletePendingNavigation();
+
+        return true;
+    }
+
+    /// <summary>
+    /// 遷移完了待ち状態を解除する
+    /// </summary>
+    private void CompletePendingNavigation()
+    {
+        _isNavigationPending = false;
+        _pendingNavigationType = NavigationType.None;
+    }
+
+    /// <summary>
+    /// 現在の記事へ戻す
+    /// </summary>
+    private void RestoreCurrentArticle()
+    {
+        if (!CanNavigate() ||
+            string.IsNullOrEmpty(_currentArticleUrl))
+        {
+            return;
+        }
+
+        // 現在の記事へ戻す
+        if (!_webView.NavigateToWikipediaArticle(
+            _currentArticleUrl,
+            ARTICLE_NAMESPACE_ID))
+        {
+            Debug.LogWarning(
+                $"直前の記事への復帰に失敗しました: {_currentArticleUrl}");
+        }
     }
 
     /// <summary>
@@ -476,56 +516,9 @@ public class WikipediaArticleNavigationController
     /// <returns>記事遷移が可能な場合はtrue</returns>
     private bool CanNavigate()
     {
-        return _canNavigate &&
+        return !_isDisposed &&
+               _canNavigate &&
                _webView != null &&
-               !_webView.IsDestroyed &&
-               _coroutineRunner != null;
-    }
-
-    /// <summary>
-    /// 記事判定中のコルーチンを停止する
-    /// </summary>
-    private void StopArticleValidation()
-    {
-        if (_articleValidationCoroutine == null)
-        {
-            return;
-        }
-
-        if (_coroutineRunner != null)
-        {
-            _coroutineRunner.StopCoroutine(
-                _articleValidationCoroutine);
-        }
-
-        _articleValidationCoroutine = null;
-    }
-
-    /// <summary>
-    /// Wikipedia APIのレスポンス
-    /// </summary>
-    [Serializable]
-    private class WikipediaApiResponse
-    {
-        public WikipediaQueryData query;
-    }
-
-    /// <summary>
-    /// Wikipedia APIのクエリ情報
-    /// </summary>
-    [Serializable]
-    private class WikipediaQueryData
-    {
-        public WikipediaPageData[] pages;
-    }
-
-    /// <summary>
-    /// Wikipediaのページ情報
-    /// </summary>
-    [Serializable]
-    private class WikipediaPageData
-    {
-        public int ns;
-        public string title;
+               !_webView.IsDestroyed;
     }
 }

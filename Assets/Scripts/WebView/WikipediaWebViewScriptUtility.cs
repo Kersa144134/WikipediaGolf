@@ -2,7 +2,7 @@
 // WikipediaWebViewScriptUtility.cs
 // 作成者   : 高橋一翔
 // 作成日時 : 2026-11-27
-// 更新日時 : 2026-11-27
+// 更新日時 : 2026-12-01
 // ======================================================
 
 using WebViewToolkit;
@@ -55,15 +55,124 @@ public static class WikipediaWebViewScriptUtility
             }
 
             // WebViewとの通信機能を確認
-            if (!window.chrome?.webview) {
+            const webView = window.chrome?.webview;
+
+            if (!webView) {
                 return;
             }
 
+            // 除外するリンククラス
+            const EXCLUDED_CLASSES = [
+                'new',
+                'extiw',
+                'external',
+                'interlanguage-link-target'
+            ];
+
+            // 除外するURLパラメーター
+            const EXCLUDED_PARAMETERS = [
+                'action',
+                'diff',
+                'oldid',
+                'curid',
+                'redlink'
+            ];
+
+            // 除外する名前空間
+            const EXCLUDED_NAMESPACES = new Set([
+                '特別', 'special',
+                'ノート', 'talk',
+                '利用者', 'user',
+                '利用者‐トーク', '利用者‐会話',
+                'user talk',
+                'wikipedia', 'wikipedia‐ノート',
+                'wikipedia talk',
+                'ファイル', '画像', 'file', 'image', 'media',
+                'mediawiki', 'mediawiki‐ノート', 'mediawiki talk',
+                'テンプレート', 'template', 'テンプレート‐ノート',
+                'template talk',
+                'ヘルプ', 'help', 'ヘルプ‐ノート', 'help talk',
+                'カテゴリ', 'category', 'カテゴリ‐ノート',
+                'category talk',
+                'ポータル', 'portal',
+                'プロジェクト', 'project',
+                'モジュール', 'module',
+                'ガジェット', 'gadget',
+                'ガジェット定義', 'gadget definition'
+            ]);
+
             // 記事遷移の拒否をUnityに通知
             const rejectNavigation = () => {
-                window.chrome.webview.postMessage(
-                    'article-navigation-rejected'
+                webView.postMessage('article-navigation-rejected');
+            };
+
+            // ページ内リンクか判定
+            const isSamePageAnchor = (url) => {
+                return (
+                    url.origin === location.origin &&
+                    url.pathname === location.pathname &&
+                    url.search === location.search &&
+                    url.hash !== ''
                 );
+            };
+
+            // 通常記事へのリンクか判定
+            const isAllowedArticleLink = (link, url) => {
+                // 除外対象のリンククラスを確認
+                if (EXCLUDED_CLASSES.some(className =>
+                    link.classList.contains(className)
+                )) {
+                    return false;
+                }
+
+                // URLの基本形式を確認
+                if (
+                    url.protocol !== 'https:' ||
+                    url.hostname !== 'ja.wikipedia.org' ||
+                    url.port !== '' ||
+                    !url.pathname.startsWith('/wiki/')
+                ) {
+                    return false;
+                }
+
+                // 除外対象のクエリを確認
+                if (EXCLUDED_PARAMETERS.some(parameter =>
+                    url.searchParams.has(parameter)
+                )) {
+                    return false;
+                }
+
+                // 記事タイトルを取得
+                let title;
+
+                try {
+                    title = decodeURIComponent(
+                        url.pathname.substring(6)
+                    ).replace(/_/g, ' ').trim();
+                }
+                catch (error) {
+                    return false;
+                }
+
+                if (!title) {
+                    return false;
+                }
+
+                // 名前空間を確認
+                const separatorIndex = title.indexOf(':');
+
+                if (separatorIndex >= 0) {
+                    const namespace = title
+                        .substring(0, separatorIndex)
+                        .trim()
+                        .toLowerCase();
+
+                    if (EXCLUDED_NAMESPACES.has(namespace)) {
+                        return false;
+                    }
+                }
+
+                return true;
             };
 
             // リンククリックを検知
@@ -72,38 +181,54 @@ public static class WikipediaWebViewScriptUtility
                     ? event.target
                     : event.target?.parentElement;
 
-                if (!target) return;
+                const link = target?.closest('a[href]');
 
-                // クリック対象または親要素からリンクを取得
-                const link = target.closest('a[href]');
-
-                if (!link) return;
+                if (!link) {
+                    return;
+                }
 
                 // URLを取得
-                const url = new URL(link.href);
+                let url;
 
-                // Wikipediaの検索ページへの遷移を禁止
-                if (url.pathname === '/w/index.php') {
+                try {
+                    url = new URL(link.href);
+                }
+                catch (error) {
                     event.preventDefault();
                     event.stopPropagation();
+                    event.stopImmediatePropagation();
 
-                    // Unityに失敗を通知
                     rejectNavigation();
                     return;
                 }
 
-                // UnityへのURL送信を試行
-                try {
-                    window.chrome.webview.postMessage(link.href);
+                // ページ内リンクは標準動作に任せる
+                if (isSamePageAnchor(url)) {
+                    return;
+                }
 
-                    // ブラウザ標準のページ遷移をキャンセル
+                // 通常記事以外へのリンクを拒否
+                if (!isAllowedArticleLink(link, url)) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    event.stopImmediatePropagation();
+
+                    rejectNavigation();
+                    return;
+                }
+
+                // UnityへのURL送信
+                try {
+                    webView.postMessage(url.href);
                     event.preventDefault();
                 }
                 catch (error) {
                     console.error('UnityへのURL送信に失敗:', error);
-                    event.preventDefault();
 
-                    // Unityに失敗を通知
+                    event.preventDefault();
+                    event.stopPropagation();
+                    event.stopImmediatePropagation();
+
                     rejectNavigation();
                 }
             }, true);
@@ -114,12 +239,12 @@ public static class WikipediaWebViewScriptUtility
 
                 if (
                     form.action.includes('/w/index.php') ||
-                    form.querySelector('input[name=""search""]') !== null
+                    form.querySelector('input[name=""search""]')
                 ) {
                     event.preventDefault();
                     event.stopPropagation();
+                    event.stopImmediatePropagation();
 
-                    // Unityに失敗を通知
                     rejectNavigation();
                 }
             }, true);
@@ -128,7 +253,7 @@ public static class WikipediaWebViewScriptUtility
             window.__unityClickHandlerInstalled = true;
 
             // Unityに登録完了を通知
-            window.chrome.webview.postMessage('click-handler-installed');
+            webView.postMessage('click-handler-installed');
         })();
     ";
     }

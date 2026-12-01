@@ -180,12 +180,12 @@ public class UIManager : MonoBehaviour
     /// <summary>
     /// 記事判定アイコンの表示維持時間
     /// </summary>
-    private const float ARTICLE_ICON_DISPLAY_DURATION = 0.5f;
+    private const float ARTICLE_ICON_DISPLAY_DURATION = 0.4f;
 
     /// <summary>
     /// 記事判定アイコンのフェード時間
     /// </summary>
-    private const float ARTICLE_ICON_FADE_DURATION = 0.2f;
+    private const float ARTICLE_ICON_FADE_DURATION = 0.1f;
 
     /// <summary>
     /// 有効化時の処理
@@ -640,7 +640,12 @@ public class UIManager : MonoBehaviour
     /// <param name="result">記事判定の成功状態</param>
     private void OnArticleValidationCompleted(bool result)
     {
-        if (_articleValidationIconImage == null)
+        // ゲーム中以外は表示しない
+        if (_gameManager == null ||
+            !_gameManager.IsGameActive ||
+            _gameManager.IsGameOver ||
+            _gameManager.IsGameClear ||
+            _articleValidationIconImage == null)
         {
             return;
         }

@@ -255,6 +255,21 @@ public class WikipediaWebViewNavigationController : MonoBehaviour
     }
 
     /// <summary>
+    /// 次のページに進む
+    /// </summary>
+    /// <returns>進むことができたか</returns>
+    public void GoForward()
+    {
+        if (_webView == null || _webView.IsDestroyed)
+        {
+            return;
+        }
+
+        // 記事履歴を使用して次の記事へ進む
+        _articleNavigationController?.GoForward();
+    }
+
+    /// <summary>
     /// 各管理クラスを初期化する
     /// </summary>
     private void InitializeControllers()
@@ -273,29 +288,29 @@ public class WikipediaWebViewNavigationController : MonoBehaviour
 
         // Wikipedia記事遷移管理クラスを生成
         _articleNavigationController =
-            new WikipediaArticleNavigationController(
-                _webView,
-                this
-            );
+            new WikipediaArticleNavigationController(_webView);
     }
 
     /// <summary>
     /// ページ読み込み完了時の処理
-    /// <summary>
+    /// </summary>
+    /// <param name="url">読み込み先URL</param>
+    /// <param name="isSuccess">読み込み成功状態</param>
     private void OnNavigationCompleted(string url, bool isSuccess)
     {
-        // 記事遷移コントローラーに通知
-        _articleNavigationController?.OnNavigationCompleted(
-            url,
-            isSuccess
-        );
+        // 記事遷移コントローラーに読み込み結果を通知
+        bool isValidArticle =
+            _articleNavigationController?.OnNavigationCompleted(
+                url,
+                isSuccess
+            ) ?? false;
 
-        if (!isSuccess)
+        if (!isValidArticle)
         {
             return;
         }
 
-        // 遷移先URLをイベント通知
+        // 有効な記事への遷移完了を通知
         ArticleNavigated?.Invoke(url);
     }
 
@@ -305,12 +320,14 @@ public class WikipediaWebViewNavigationController : MonoBehaviour
     /// <param name="message">受信したメッセージ</param>
     private void OnMessageReceived(string message)
     {
-        bool result = _articleNavigationController?.OnMessageReceived(
-            message,
-            HandleArticleValidationCompleted) ?? false;
+        bool isHandled =
+            _articleNavigationController?.OnMessageReceived(
+                message,
+                HandleArticleValidationCompleted
+            ) ?? false;
 
-        // 記事判定を開始できなかった場合は失敗イベントを発火
-        if (!result)
+        // コントローラー側で処理されなかった場合のみ失敗を通知
+        if (!isHandled)
         {
             ArticleValidationCompleted?.Invoke(false);
         }

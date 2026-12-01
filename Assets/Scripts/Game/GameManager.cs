@@ -565,16 +565,23 @@ public class GameManager : MonoBehaviour
         ValidateGoalAndStartGameAsync().Forget();
     }
 
+
     /// <summary>
     /// ゴール記事を検証してゲームを開始する
     /// </summary>
     private async UniTask ValidateGoalAndStartGameAsync()
     {
+        // 重複実行を防止
+        if (_isValidatingGoal)
+        {
+            return;
+        }
+
         _isValidatingGoal = true;
 
         try
         {
-            // ゴール記事の正式な情報を取得
+            // ゴール記事のURL形式・名前空間を検証し、APIで正式な情報を取得
             GoalArticleData? canonicalArticle =
                 await WikipediaArticleValidator.ResolveCanonicalArticleAsync(
                     _goalArticleUrl);
@@ -582,15 +589,18 @@ public class GameManager : MonoBehaviour
             if (!canonicalArticle.HasValue)
             {
                 Debug.LogWarning(
-                    $"ゴール記事のURLが通常記事ではありません: {_goalArticleUrl}",
+                    $"ゴール記事の検証に失敗しました: {_goalArticleUrl}",
                     this);
 
                 return;
             }
 
+            // 正式な記事情報を取得
+            GoalArticleData articleData = canonicalArticle.Value;
+
             // 正式な記事情報に差し替え
-            _goalArticleUrl = canonicalArticle.Value.Url;
-            SetGoalArticleTitle(canonicalArticle.Value.Title);
+            _goalArticleUrl = articleData.Url;
+            SetGoalArticleTitle(articleData.Title);
 
             // ゲーム状態を初期化
             _remainingTime = _timeLimit;
@@ -614,7 +624,7 @@ public class GameManager : MonoBehaviour
             // WebViewの入力を有効化
             _webViewInputHandler?.StartInput();
 
-            // 初期ページを読み込む
+            // 正式なゴール記事URLで初期ページを読み込む
             _webViewNavigationController.LoadInitialPage();
         }
         catch (Exception exception)

@@ -2,7 +2,7 @@
 // WebViewContrast.shader
 // 作成者   : 高橋一翔
 // 作成日時 : 2026-11-27
-// 更新日時 : 2026-11-27
+// 更新日時 : 2026-12-01
 // ======================================================
 
 Shader "Custom/WebViewContrast"
@@ -10,7 +10,7 @@ Shader "Custom/WebViewContrast"
     Properties
     {
         _MainTex ("Texture", 2D) = "white" {}
-        _Contrast ("Contrast", Range(0, 2)) = 1.0
+        _Contrast ("Contrast", Range(0, 2)) = 1.1
     }
 
     SubShader
@@ -19,14 +19,13 @@ Shader "Custom/WebViewContrast"
         {
             "RenderPipeline" = "UniversalPipeline"
             "Queue" = "Transparent"
-            "RenderType" = "Transparent"
+            "RenderType" = "Opaque"
         }
 
         Pass
         {
             Name "WebViewContrast"
 
-            Blend SrcAlpha OneMinusSrcAlpha
             ZWrite Off
             Cull Off
 
@@ -42,7 +41,7 @@ Shader "Custom/WebViewContrast"
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _MainTex_ST;
-                float _Contrast;
+                half _Contrast;
             CBUFFER_END
 
             struct Attributes
@@ -59,6 +58,9 @@ Shader "Custom/WebViewContrast"
                 half4 color : COLOR;
             };
 
+            /// <summary>
+            /// 頂点情報を変換する
+            /// </summary>
             Varyings Vert(Attributes input)
             {
                 Varyings output;
@@ -72,19 +74,24 @@ Shader "Custom/WebViewContrast"
                 return output;
             }
 
+            /// <summary>
+            /// 固定コントラストで描画する
+            /// </summary>
             half4 Frag(Varyings input) : SV_Target
             {
+                // WebViewのテクスチャを取得
                 half4 color = SAMPLE_TEXTURE2D(
                     _MainTex,
                     sampler_MainTex,
                     input.uv
                 ) * input.color;
 
-                // 輝度の中間値を基準にコントラストを調整
+                // Materialに設定された固定値でコントラストを調整
                 color.rgb =
                     (color.rgb - 0.5h) * _Contrast + 0.5h;
 
-                return saturate(color);
+                // 色の範囲を制限して不透明で描画
+                return half4(saturate(color.rgb), 1.0h);
             }
 
             ENDHLSL

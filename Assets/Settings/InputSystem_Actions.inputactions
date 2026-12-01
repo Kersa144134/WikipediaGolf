@@ -47,19 +47,19 @@
                     "priority": 0
                 },
                 {
-                    "name": "Reload",
-                    "type": "PassThrough",
-                    "id": "df0e5750-0a73-4458-9da4-d3919b5676a7",
-                    "expectedControlType": "Button",
+                    "name": "MiddleClick",
+                    "type": "Button",
+                    "id": "dad70c86-b58c-4b17-88ad-f5e53adf419e",
+                    "expectedControlType": "",
                     "processors": "",
                     "interactions": "",
                     "initialStateCheck": false,
                     "priority": 0
                 },
                 {
-                    "name": "MiddleClick",
+                    "name": "Reload",
                     "type": "PassThrough",
-                    "id": "dad70c86-b58c-4b17-88ad-f5e53adf419e",
+                    "id": "df0e5750-0a73-4458-9da4-d3919b5676a7",
                     "expectedControlType": "Button",
                     "processors": "",
                     "interactions": "",

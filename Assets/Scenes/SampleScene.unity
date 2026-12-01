@@ -951,8 +951,8 @@ MonoBehaviour:
   m_ActionsAsset: {fileID: -944628639613478452, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}
   m_PointAction: {fileID: -1654692200621890270, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}
   m_MoveAction: {fileID: -8784545083839296357, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}
-  m_SubmitAction: {fileID: 0}
-  m_CancelAction: {fileID: 0}
+  m_SubmitAction: {fileID: -1046407264484856155, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}
+  m_CancelAction: {fileID: -4212448647257850748, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}
   m_LeftClickAction: {fileID: -1046407264484856155, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}
   m_MiddleClickAction: {fileID: -2185481485913320682, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}
   m_RightClickAction: {fileID: 3837173908680883260, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}
@@ -2659,7 +2659,8 @@ MonoBehaviour:
   _webViewNavigationController: {fileID: 921461056}
   _pointAction: {fileID: -1654692200621890270, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}
   _clickAction: {fileID: -1046407264484856155, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}
-  _cancelAction: {fileID: -4212448647257850748, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}
+  _backAction: {fileID: -4212448647257850748, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}
+  _forwardAction: {fileID: -2185481485913320682, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}
   _scrollAction: {fileID: 6240969308177333660, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}
   _reloadAction: {fileID: 8709255647554532412, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}
   _reloadHoldTimeLimit: 2
