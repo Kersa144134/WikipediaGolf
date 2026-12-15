@@ -9,6 +9,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.UI;
 using TMPro;
 using UniRx;
 
@@ -32,6 +33,21 @@ internal class GoalSelectionUIHandler : MonoBehaviour
     [Tooltip("選択肢の取得元となるGoalUrlProvider")]
     [SerializeField]
     private GoalUrlProvider _goalUrlProvider;
+
+    /// <summary>
+    /// 記事名が長いときに広げるドロップダウンの最大幅
+    /// </summary>
+    [Header("サイズ設定")]
+    [Tooltip("記事名が長いときに広げるドロップダウンの最大幅")]
+    [SerializeField, Min(0f)]
+    private float _maxWidth = 1000f;
+
+    /// <summary>
+    /// 2行で表示するときの最小の文字サイズ
+    /// </summary>
+    [Tooltip("最大幅でも1行に収まらず2行で表示するとき、縮める文字サイズの下限")]
+    [SerializeField, Min(1f)]
+    private float _wrappedMinFontSize = 20f;
 
     /// <summary>
     /// ドロップダウンの並び順に対応した選択肢一覧
@@ -61,9 +77,44 @@ internal class GoalSelectionUIHandler : MonoBehaviour
     private Camera _eventCamera;
 
     /// <summary>
+    /// ドロップダウンの大きさを決めるLayoutElement
+    /// </summary>
+    private LayoutElement _dropdownLayout;
+
+    /// <summary>
+    /// ドロップダウンの通常の幅
+    /// </summary>
+    private float _defaultWidth;
+
+    /// <summary>
+    /// ドロップダウンの通常の高さ
+    /// </summary>
+    private float _defaultHeight;
+
+    /// <summary>
+    /// 表示欄の文字サイズを自動調整する設定か
+    /// </summary>
+    private bool _isDefaultAutoSizing;
+
+    /// <summary>
     /// カテゴリの選択肢に付ける接頭辞
     /// </summary>
     private const string CATEGORY_LABEL_PREFIX = "カテゴリ: ";
+
+    /// <summary>
+    /// 2行分の表示の高さを測るための文字列
+    /// </summary>
+    private const string TWO_LINE_SAMPLE_TEXT = "あ\nあ";
+
+    /// <summary>
+    /// 2行で表示するときに文字サイズを縮める間隔
+    /// </summary>
+    private const float WRAPPED_FONT_SIZE_STEP = 1f;
+
+    /// <summary>
+    /// 2行に収まったかを判定するときの高さの誤差の許容値
+    /// </summary>
+    private const float LINE_HEIGHT_TOLERANCE = 1f;
 
     /// <summary>
     /// ゴールが選択されたときの通知
@@ -99,6 +150,26 @@ internal class GoalSelectionUIHandler : MonoBehaviour
         }
 
         _dropdownRect = _dropdown.transform as RectTransform;
+
+        // 記事名に合わせて大きさを変えるため、通常の大きさを記録する
+        _dropdownLayout = _dropdown.GetComponent<LayoutElement>();
+
+        if (_dropdownLayout != null)
+        {
+            _defaultWidth = _dropdownLayout.preferredWidth;
+            _defaultHeight = _dropdownLayout.preferredHeight;
+        }
+
+        if (_dropdown.captionText != null)
+        {
+            _isDefaultAutoSizing = _dropdown.captionText.enableAutoSizing;
+        }
+        else
+        {
+            Debug.LogWarning(
+                "LayoutElementが設定されていないため、記事名に合わせてドロップダウンの大きさを変えません。",
+                this);
+        }
 
         // Screen Space - Overlay のCanvasではカメラを使わずに座標判定する
         Canvas canvas = _dropdown.GetComponentInParent<Canvas>();
@@ -284,6 +355,153 @@ internal class GoalSelectionUIHandler : MonoBehaviour
         }
 
         _dropdown.captionText.SetText(_goalArticleTitle);
+
+        // 記事名が入りきるように大きさを合わせる
+        FitToGoalArticleTitle();
+    }
+
+    /// <summary>
+    /// ゴール記事のタイトルが入りきるようにドロップダウンの幅と行数を変える
+    /// </summary>
+    private void FitToGoalArticleTitle()
+    {
+        if (_dropdownLayout == null)
+        {
+            return;
+        }
+
+        TMP_Text caption = _dropdown.captionText;
+
+        // 前回2行で表示したときに固定した文字サイズを、1行表示の設定に戻す
+        caption.enableAutoSizing = _isDefaultAutoSizing;
+        caption.textWrappingMode = TextWrappingModes.NoWrap;
+
+        // 文字サイズを自動調整する場合、推奨幅は最大の文字サイズで計算される
+        float maxFontSize =
+            caption.enableAutoSizing
+                ? caption.fontSizeMax
+                : caption.fontSize;
+
+        float minFontSize =
+            caption.enableAutoSizing
+                ? caption.fontSizeMin
+                : caption.fontSize;
+
+        // 表示欄の上下左右の余白
+        float horizontalPadding =
+            _dropdownRect.rect.width -
+            caption.rectTransform.rect.width;
+
+        float verticalPadding =
+            _dropdownRect.rect.height -
+            caption.rectTransform.rect.height;
+
+        // 1行で表示したときに必要な幅
+        float textWidth =
+            caption.GetPreferredValues(
+                _goalArticleTitle,
+                Mathf.Infinity,
+                Mathf.Infinity).x;
+
+        float requiredWidth = textWidth + horizontalPadding;
+        float requiredMinWidth =
+            textWidth * minFontSize / maxFontSize + horizontalPadding;
+
+        // 最大幅で文字を最小まで縮めても1行に収まらなければ、折り返して2行で表示する
+        if (requiredMinWidth > _maxWidth)
+        {
+            float captionHeight =
+                FitWrappedFontSize(
+                    caption,
+                    _maxWidth - horizontalPadding,
+                    maxFontSize);
+
+            _dropdownLayout.preferredWidth = _maxWidth;
+            _dropdownLayout.preferredHeight = Mathf.Max(
+                captionHeight + verticalPadding,
+                _defaultHeight);
+
+            return;
+        }
+
+        // 通常の幅に収まらなければ最大幅まで広げ、それでもはみ出す分は文字サイズの自動調整で縮める
+        _dropdownLayout.preferredWidth = Mathf.Clamp(
+            requiredWidth,
+            _defaultWidth,
+            _maxWidth);
+
+        _dropdownLayout.preferredHeight = _defaultHeight;
+    }
+
+    /// <summary>
+    /// ゴール記事のタイトルが2行に収まる最大の文字サイズを設定する
+    /// </summary>
+    /// <param name="caption">表示欄のテキスト</param>
+    /// <param name="captionWidth">表示欄の幅</param>
+    /// <param name="maxFontSize">最大の文字サイズ</param>
+    /// <returns>2行分の表示に必要な高さ</returns>
+    private float FitWrappedFontSize(
+        TMP_Text caption,
+        float captionWidth,
+        float maxFontSize)
+    {
+        // 文字サイズの自動調整は行数を制限できず、3行以上になるまで縮めることがあるため、文字サイズをここで決める
+        caption.enableAutoSizing = false;
+        caption.textWrappingMode = TextWrappingModes.Normal;
+
+        float fontSize = maxFontSize;
+        caption.fontSize = fontSize;
+
+        // 2行に収まるまで文字サイズを縮める
+        while (fontSize > _wrappedMinFontSize &&
+            !IsWithinTwoLines(caption, captionWidth))
+        {
+            fontSize = Mathf.Max(
+                fontSize - WRAPPED_FONT_SIZE_STEP,
+                _wrappedMinFontSize);
+
+            caption.fontSize = fontSize;
+        }
+
+        return GetTwoLineHeight(
+            caption,
+            captionWidth);
+    }
+
+    /// <summary>
+    /// ゴール記事のタイトルが現在の文字サイズで2行に収まるか判定する
+    /// </summary>
+    /// <param name="caption">表示欄のテキスト</param>
+    /// <param name="captionWidth">表示欄の幅</param>
+    /// <returns>2行に収まる場合はtrue</returns>
+    private bool IsWithinTwoLines(
+        TMP_Text caption,
+        float captionWidth)
+    {
+        float textHeight =
+            caption.GetPreferredValues(
+                _goalArticleTitle,
+                captionWidth,
+                Mathf.Infinity).y;
+
+        return textHeight <=
+            GetTwoLineHeight(caption, captionWidth) + LINE_HEIGHT_TOLERANCE;
+    }
+
+    /// <summary>
+    /// 現在の文字サイズで2行分の表示に必要な高さを取得する
+    /// </summary>
+    /// <param name="caption">表示欄のテキスト</param>
+    /// <param name="captionWidth">表示欄の幅</param>
+    /// <returns>2行分の高さ</returns>
+    private float GetTwoLineHeight(
+        TMP_Text caption,
+        float captionWidth)
+    {
+        return caption.GetPreferredValues(
+            TWO_LINE_SAMPLE_TEXT,
+            captionWidth,
+            Mathf.Infinity).y;
     }
 
     /// <summary>
