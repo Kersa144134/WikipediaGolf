@@ -2,7 +2,7 @@
 // UIManager.cs
 // 作成者   : 高橋一翔
 // 作成日時 : 2026-11-27
-// 更新日時 : 2026-12-08
+// 更新日時 : 2026-12-15
 // ======================================================
 
 using System.Collections;
@@ -455,21 +455,10 @@ public class UIManager : MonoBehaviour
             return;
         }
 
-        // ゴール記事タイトルを取得
-        string goalArticleTitle = _gameManager.GoalArticleTitle;
-
         // ミッション内容を設定
-        if (string.IsNullOrWhiteSpace(goalArticleTitle))
-        {
-            _missionText.SetText(
-                "\n\n" +
-                "左クリックでページジャンプ\n" +
-                "右クリックでもどる");
-            return;
-        }
-
+        // 1行目はゴール選択UI（ドロップダウンと「を目指そう」）を重ねて表示するため空けておく
         _missionText.SetText(
-            $"{goalArticleTitle}を目指そう\n\n" +
+            "\n\n" +
             "左クリックでページジャンプ\n" +
             "右クリックでもどる");
     }

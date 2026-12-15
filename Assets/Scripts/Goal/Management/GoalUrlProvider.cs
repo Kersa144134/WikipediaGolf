@@ -2,7 +2,7 @@
 // GoalUrlProvider.cs
 // 作成者   : 高橋一翔
 // 作成日時 : 2026-11-30
-// 更新日時 : 2026-12-08
+// 更新日時 : 2026-12-15
 // ======================================================
 
 using System;
@@ -122,6 +122,27 @@ public class GoalUrlProvider : MonoBehaviour
     /// 現在のゴール決定方法
     /// </summary>
     public GoalSelectionMode SelectionMode => _selectionMode;
+
+    /// <summary>
+    /// 直接指定するゴールURL一覧
+    /// </summary>
+    public IReadOnlyList<string> GoalUrls => _goalUrls;
+
+    /// <summary>
+    /// Wikipediaカテゴリの探索設定一覧
+    /// </summary>
+    public IReadOnlyList<WikipediaCategorySettings> CategorySettings =>
+        _categorySettings;
+
+    /// <summary>
+    /// 選択中の直接指定URLのインデックス
+    /// </summary>
+    public int SelectedUrlIndex => _selectedUrlIndex;
+
+    /// <summary>
+    /// 選択中のカテゴリ設定のインデックス
+    /// </summary>
+    public int SelectedCategoryIndex => _selectedCategoryIndex;
 
     /// <summary>
     /// 選択中のカテゴリ名

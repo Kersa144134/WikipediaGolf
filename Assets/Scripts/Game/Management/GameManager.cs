@@ -2,14 +2,13 @@
 // GameManager.cs
 // 作成者   : 高橋一翔
 // 作成日時 : 2026-11-27
-// 更新日時 : 2026-12-08
+// 更新日時 : 2026-12-15
 // ======================================================
 
 using Cysharp.Threading.Tasks;
 using System;
 using UniRx;
 using UnityEngine;
-using UnityEngine.InputSystem;
 using static GoalUrlProvider;
 
 /// <summary>
@@ -63,6 +62,13 @@ public class GameManager : MonoBehaviour
     [Tooltip("前景パネルの入力管理クラス")]
     [SerializeField]
     private ForegroundPanelInputHandler _foregroundPanelInputHandler;
+
+    /// <summary>
+    /// ゴール選択UIの入力管理クラス
+    /// </summary>
+    [Tooltip("ゴール選択UIの入力管理クラス")]
+    [SerializeField]
+    private GoalSelectionUIHandler _goalSelectionUIHandler;
 
     /// <summary>
     /// ゴール記事のURL
@@ -123,16 +129,6 @@ public class GameManager : MonoBehaviour
     /// ゴール記事を再抽選・変更中か
     /// </summary>
     private bool _isRerolling;
-
-    /// <summary>
-    /// ゴール選択用の入力アクション
-    /// </summary>
-    private InputAction _goalIndexAction;
-
-    /// <summary>
-    /// カテゴリ指定切り替え用の入力アクション
-    /// </summary>
-    private InputAction _categoryModeAction;
 
     /// <summary>
     /// ゴール記事のタイトル
@@ -198,11 +194,6 @@ public class GameManager : MonoBehaviour
     /// ピンチ状態と判定する残り遷移可能回数
     /// </summary>
     private const int PINCH_REMAINING_NAVIGATION_COUNT = 20;
-
-    /// <summary>
-    /// ゴール選択に使用する数字キーの最大値
-    /// </summary>
-    private const int MAX_GOAL_INDEX_KEY = 9;
 
     /// <summary>
     /// 初期化処理
@@ -273,40 +264,26 @@ public class GameManager : MonoBehaviour
                 OnRerollRequested;
         }
 
-        // ゴール選択用の入力を初期化
-        InitializeGoalSelectionInput();
+        if (_goalSelectionUIHandler != null)
+        {
+            // ゴール選択UIの選択を購読
+            _goalSelectionUIHandler.OnGoalSelected
+                .Subscribe(OnGoalSelected)
+                .AddTo(this);
 
-        // ゴール記事の取得を開始
-        InitializeGoalArticleAsync().Forget();
+            // 初回のゴール記事を取得するまでは選択できないようにする
+            _goalSelectionUIHandler.SetInteractable(false);
+        }
     }
 
     /// <summary>
-    /// ゴール選択用の入力を初期化する
+    /// 開始処理
     /// </summary>
-    private void InitializeGoalSelectionInput()
+    private void Start()
     {
-        // 数字キー1～9と0を登録
-        _goalIndexAction = new InputAction(
-            "GoalIndex",
-            InputActionType.Button);
-
-        for (int i = 0; i <= MAX_GOAL_INDEX_KEY; i++)
-        {
-            _goalIndexAction.AddBinding(
-                $"<Keyboard>/{i}");
-        }
-
-        _goalIndexAction.performed += OnGoalIndexPerformed;
-        _goalIndexAction.Enable();
-
-        // スペースキーを登録
-        _categoryModeAction = new InputAction(
-            "CategoryMode",
-            InputActionType.Button,
-            "<Keyboard>/space");
-
-        _categoryModeAction.performed += OnCategoryModePerformed;
-        _categoryModeAction.Enable();
+        // ゴール記事の取得を開始
+        // URL直接指定では同じフレーム内で取得が終わるため、他のクラスがAwakeで通知を購読し終えてから始める
+        InitializeGoalArticleAsync().Forget();
     }
 
     /// <summary>
@@ -354,22 +331,6 @@ public class GameManager : MonoBehaviour
 
             _foregroundPanelInputHandler.StopInput();
         }
-
-        // 数字キー入力の購読を解除
-        if (_goalIndexAction != null)
-        {
-            _goalIndexAction.performed -= OnGoalIndexPerformed;
-            _goalIndexAction.Disable();
-            _goalIndexAction.Dispose();
-        }
-
-        // スペースキー入力の購読を解除
-        if (_categoryModeAction != null)
-        {
-            _categoryModeAction.performed -= OnCategoryModePerformed;
-            _categoryModeAction.Disable();
-            _categoryModeAction.Dispose();
-        }
     }
 
     /// <summary>
@@ -399,6 +360,9 @@ public class GameManager : MonoBehaviour
 
             // 前景パネルの入力を開始
             _foregroundPanelInputHandler?.StartInput();
+
+            // ゴール選択UIを操作できるようにする
+            _goalSelectionUIHandler?.SetInteractable(true);
         }
         catch (OperationCanceledException)
         {
@@ -430,83 +394,36 @@ public class GameManager : MonoBehaviour
     }
 
     /// <summary>
-    /// 数字キー入力時の処理
+    /// ゴール選択UIでゴールが選択されたときの処理
     /// </summary>
-    /// <param name="context">入力コンテキスト</param>
-    private void OnGoalIndexPerformed(
-        InputAction.CallbackContext context)
+    /// <param name="option">選択されたゴールの選択肢</param>
+    private void OnGoalSelected(GoalSelectionOption option)
     {
         if (!CanChangeGoalSelection())
         {
+            // 変更できない場合はUIの表示を現在の選択状態に戻す
+            _goalSelectionUIHandler.SyncSelection();
             return;
         }
 
-        // 入力された数字を取得
-        if (!int.TryParse(
-            context.control.name,
-            out int number))
-        {
-            return;
-        }
-
-        // 1～9は0～8、0は9番目に対応
-        int index = number == 0 ? 9 : number - 1;
-
-        // 現在の指定モードに応じて選択
+        // 選択肢の決定方法に応じて選択
         bool isSelected;
 
-        if (_goalUrlProvider.SelectionMode ==
-            GoalUrlProvider.GoalSelectionMode.DirectUrl)
+        if (option.Mode == GoalSelectionMode.DirectUrl)
         {
             isSelected =
-                _goalUrlProvider.TrySelectDirectUrl(index);
+                _goalUrlProvider.TrySelectDirectUrl(option.Index);
         }
         else
         {
             isSelected =
-                _goalUrlProvider.TrySelectCategory(index);
+                _goalUrlProvider.TrySelectCategory(option.Index);
         }
 
-        // 配列範囲外などの場合は何もしない
+        // 選択できなければUIの表示を現在の選択状態に戻す
         if (!isSelected)
         {
-            return;
-        }
-
-        // 選択したゴール記事を取得
-        ChangeGoalSelectionAsync().Forget();
-    }
-
-    /// <summary>
-    /// Spaceキーでゴール選択モードを切り替える
-    /// </summary>
-    /// <param name="context">入力コンテキスト</param>
-    private void OnCategoryModePerformed(
-        InputAction.CallbackContext context)
-    {
-        if (!CanChangeGoalSelection())
-        {
-            return;
-        }
-
-        bool isSelected;
-
-        // 現在のモードに応じて切り替える
-        if (_goalUrlProvider.SelectionMode ==
-            GoalSelectionMode.DirectUrl)
-        {
-            // カテゴリ指定モードの0番目を選択する
-            isSelected = _goalUrlProvider.TrySelectCategory(0);
-        }
-        else
-        {
-            // URL直接指定モードの0番目を選択する
-            isSelected = _goalUrlProvider.TrySelectDirectUrl(0);
-        }
-
-        // 選択できなければ処理を終了
-        if (!isSelected)
-        {
+            _goalSelectionUIHandler.SyncSelection();
             return;
         }
 
@@ -528,6 +445,9 @@ public class GameManager : MonoBehaviour
         }
 
         _isRerolling = true;
+
+        // 取得中はゴール選択UIを操作できないようにする
+        _goalSelectionUIHandler?.SetInteractable(false);
 
         try
         {
@@ -558,6 +478,12 @@ public class GameManager : MonoBehaviour
         finally
         {
             _isRerolling = false;
+
+            // ゲーム開始前であればゴール選択UIを再び操作できるようにする
+            if (!_hasGameStarted)
+            {
+                _goalSelectionUIHandler?.SetInteractable(true);
+            }
         }
     }
 
@@ -590,6 +516,9 @@ public class GameManager : MonoBehaviour
         }
 
         _isValidatingGoal = true;
+
+        // 検証中はゴール選択UIを操作できないようにする
+        _goalSelectionUIHandler?.SetInteractable(false);
 
         try
         {
@@ -657,6 +586,12 @@ public class GameManager : MonoBehaviour
         finally
         {
             _isValidatingGoal = false;
+
+            // 検証に失敗してゲームが始まらなかった場合は再び選択できるようにする
+            if (!_hasGameStarted)
+            {
+                _goalSelectionUIHandler?.SetInteractable(true);
+            }
         }
     }
 
@@ -771,6 +706,13 @@ public class GameManager : MonoBehaviour
             return;
         }
 
+        // ゴール選択UIの操作によるクリックではゲームを開始しない
+        if (_goalSelectionUIHandler != null &&
+            _goalSelectionUIHandler.IsPointerOverSelectionUI())
+        {
+            return;
+        }
+
         // ゲームを開始
         StartGame();
     }
@@ -825,6 +767,9 @@ public class GameManager : MonoBehaviour
 
         _isRerolling = true;
 
+        // 再抽選中はゴール選択UIを操作できないようにする
+        _goalSelectionUIHandler?.SetInteractable(false);
+
         try
         {
             // キャッシュを使用してゴール記事を再抽選
@@ -854,6 +799,12 @@ public class GameManager : MonoBehaviour
         finally
         {
             _isRerolling = false;
+
+            // ゲーム開始前であればゴール選択UIを再び操作できるようにする
+            if (!_hasGameStarted)
+            {
+                _goalSelectionUIHandler?.SetInteractable(true);
+            }
         }
     }
 
