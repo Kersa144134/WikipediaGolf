@@ -772,7 +772,7 @@ public class GameManager : MonoBehaviour
 
         try
         {
-            // キャッシュを使用してゴール記事を再抽選
+            // カテゴリの記事一覧からゴール記事を再抽選
             GoalArticleData goalArticle =
                 await _goalUrlProvider.RerollGoalArticleAsync(
                     this.GetCancellationTokenOnDestroy());

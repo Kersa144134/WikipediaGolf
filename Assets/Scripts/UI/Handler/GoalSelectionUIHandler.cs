@@ -172,10 +172,11 @@ internal class GoalSelectionUIHandler : MonoBehaviour
         {
             for (int i = 0; i < categorySettings.Count; i++)
             {
-                // カテゴリ名が空の設定は選択できないため除外する
+                // カテゴリ名が空、または記事一覧が未収集の設定は選択できないため除外する
                 if (categorySettings[i] == null ||
                     string.IsNullOrWhiteSpace(
-                        categorySettings[i].CategoryName))
+                        categorySettings[i].CategoryName) ||
+                    !categorySettings[i].HasArticles)
                 {
                     continue;
                 }

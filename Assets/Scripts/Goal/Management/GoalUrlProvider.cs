@@ -79,22 +79,12 @@ public class GoalUrlProvider : MonoBehaviour
 };
 
     /// <summary>
-    /// Wikipediaカテゴリの探索設定一覧
+    /// Wikipediaカテゴリの設定一覧
     /// </summary>
     [Header("カテゴリ設定")]
-    [Tooltip("カテゴリ名と除外サブカテゴリを管理する設定アセット一覧")]
+    [Tooltip("カテゴリ名と収集済みの記事一覧を持つ設定アセット一覧")]
     [SerializeField]
     private WikipediaCategorySettings[] _categorySettings;
-
-    /// <summary>
-    /// カテゴリ探索クラス
-    /// </summary>
-    private WikipediaCategoryCrawler _categoryCrawler;
-
-    /// <summary>
-    /// カテゴリキャッシュ
-    /// </summary>
-    private WikipediaCategoryCache _categoryCache;
 
     /// <summary>
     /// 選択中の直接指定URLのインデックス
@@ -129,7 +119,7 @@ public class GoalUrlProvider : MonoBehaviour
     public IReadOnlyList<string> GoalUrls => _goalUrls;
 
     /// <summary>
-    /// Wikipediaカテゴリの探索設定一覧
+    /// Wikipediaカテゴリの設定一覧
     /// </summary>
     public IReadOnlyList<WikipediaCategorySettings> CategorySettings =>
         _categorySettings;
@@ -145,25 +135,13 @@ public class GoalUrlProvider : MonoBehaviour
     public int SelectedCategoryIndex => _selectedCategoryIndex;
 
     /// <summary>
-    /// 選択中のカテゴリ名
+    /// 選択中のカテゴリ設定
     /// </summary>
-    private string CategoryName =>
+    private WikipediaCategorySettings SelectedCategory =>
         _categorySettings != null &&
         _selectedCategoryIndex >= 0 &&
-        _selectedCategoryIndex < _categorySettings.Length &&
-        _categorySettings[_selectedCategoryIndex] != null
-            ? _categorySettings[_selectedCategoryIndex].CategoryName
-            : string.Empty;
-
-    /// <summary>
-    /// 選択中のカテゴリの除外サブカテゴリ一覧
-    /// </summary>
-    private IReadOnlyList<string> ExcludedSubCategories =>
-        _categorySettings != null &&
-        _selectedCategoryIndex >= 0 &&
-        _selectedCategoryIndex < _categorySettings.Length &&
-        _categorySettings[_selectedCategoryIndex] != null
-            ? _categorySettings[_selectedCategoryIndex].ExcludedSubCategories
+        _selectedCategoryIndex < _categorySettings.Length
+            ? _categorySettings[_selectedCategoryIndex]
             : null;
 
     /// <summary>
@@ -189,81 +167,6 @@ public class GoalUrlProvider : MonoBehaviour
     /// </summary>
     public bool IsFailed =>
         _calculationState == GoalCalculationState.Failed;
-
-    /// <summary>
-    /// Inspectorで指定したカテゴリのキャッシュを削除する
-    /// </summary>
-    [ContextMenu("指定カテゴリのキャッシュを削除")]
-    public void ResetCategoryCache()
-    {
-        // カテゴリ探索中は削除しない
-        if (IsCalculating)
-        {
-            Debug.LogWarning(
-                "カテゴリ探索中はキャッシュを削除できません。",
-                this);
-
-            return;
-        }
-
-        // カテゴリ設定が存在しない場合は処理しない
-        if (_categorySettings == null ||
-            string.IsNullOrWhiteSpace(CategoryName))
-        {
-            Debug.LogWarning(
-                "カテゴリ設定が指定されていません。",
-                this);
-
-            return;
-        }
-
-        // キャッシュを初期化
-        InitializeCategoryCache();
-
-        // 現在の除外設定に対応するキャッシュキーを取得
-        string cacheKey = GetCategoryCacheKey();
-
-        // 指定カテゴリのキャッシュを削除
-        if (!_categoryCache.Remove(cacheKey))
-        {
-            Debug.LogWarning(
-                $"カテゴリキャッシュが見つかりません: {cacheKey}",
-                this);
-
-            return;
-        }
-
-        // ゴール記事の取得状態を初期化
-        _calculationState = GoalCalculationState.NotStarted;
-
-        Debug.Log(
-            $"カテゴリキャッシュを削除しました: {cacheKey}",
-            this);
-    }
-
-    /// <summary>
-    /// 初期化処理
-    /// </summary>
-    private void Awake()
-    {
-        _categoryCrawler = new WikipediaCategoryCrawler();
-
-        InitializeCategoryCache();
-    }
-
-    /// <summary>
-    /// カテゴリキャッシュを初期化する
-    /// </summary>
-    private void InitializeCategoryCache()
-    {
-        if (_categoryCache != null)
-        {
-            return;
-        }
-
-        _categoryCache = new WikipediaCategoryCache();
-        _categoryCache.Load();
-    }
 
     /// <summary>
     /// 直接指定URLを選択する
@@ -302,8 +205,7 @@ public class GoalUrlProvider : MonoBehaviour
             index < 0 ||
             index >= _categorySettings.Length ||
             _categorySettings[index] == null ||
-            string.IsNullOrWhiteSpace(
-                _categorySettings[index].CategoryName))
+            !_categorySettings[index].HasArticles)
         {
             return false;
         }
@@ -319,11 +221,11 @@ public class GoalUrlProvider : MonoBehaviour
     }
 
     /// <summary>
-    /// ゴール記事を非同期で取得する
+    /// ゴール記事を取得する
     /// </summary>
     /// <param name="cancellationToken">キャンセルトークン</param>
     /// <returns>決定したゴール記事</returns>
-    public async UniTask<GoalArticleData> GetGoalArticleAsync(
+    public UniTask<GoalArticleData> GetGoalArticleAsync(
         CancellationToken cancellationToken)
     {
         if (IsCalculating)
@@ -342,6 +244,8 @@ public class GoalUrlProvider : MonoBehaviour
 
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             GoalArticleData goalArticle;
 
             // URL直接指定モード
@@ -352,9 +256,10 @@ public class GoalUrlProvider : MonoBehaviour
             // カテゴリ検索モード
             else if (_selectionMode == GoalSelectionMode.Category)
             {
-                goalArticle = await GetRandomGoalArticleAsync(
-                    cancellationToken,
-                    false);
+                goalArticle = GetRandomGoalArticle();
+
+                // 抽選済みURLに追加
+                _selectedGoalUrls.Add(goalArticle.Url);
             }
             else
             {
@@ -362,17 +267,10 @@ public class GoalUrlProvider : MonoBehaviour
                     "ゴールの決定方法が正しくありません。");
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
-
-            // カテゴリ抽選の場合は抽選済みURLに追加
-            if (_selectionMode == GoalSelectionMode.Category)
-            {
-                _selectedGoalUrls.Add(goalArticle.Url);
-            }
-
             _calculationState = GoalCalculationState.Completed;
 
-            return goalArticle;
+            // 記事一覧はビルドに含まれているため通信せずに決まるが、呼び出し側は非同期のまま扱えるようにしておく
+            return UniTask.FromResult(goalArticle);
         }
         catch (OperationCanceledException)
         {
@@ -391,7 +289,7 @@ public class GoalUrlProvider : MonoBehaviour
     /// </summary>
     /// <param name="cancellationToken">キャンセルトークン</param>
     /// <returns>再抽選したゴール記事</returns>
-    public async UniTask<GoalArticleData> RerollGoalArticleAsync(
+    public UniTask<GoalArticleData> RerollGoalArticleAsync(
         CancellationToken cancellationToken)
     {
         // カテゴリ選択モード以外では再抽選しない
@@ -417,36 +315,13 @@ public class GoalUrlProvider : MonoBehaviour
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        _calculationState = GoalCalculationState.Calculating;
+        // 再抽選に失敗しても直前のゴール記事は有効なため、取得状態は算出完了のまま変えない
+        GoalArticleData goalArticle = GetRandomGoalArticle();
 
-        try
-        {
-            // キャッシュのみを使用して再抽選
-            GoalArticleData goalArticle =
-                await GetRandomGoalArticleAsync(
-                    cancellationToken,
-                    true);
+        // 抽選済みURLに追加
+        _selectedGoalUrls.Add(goalArticle.Url);
 
-            cancellationToken.ThrowIfCancellationRequested();
-
-            // 抽選済みURLに追加
-            _selectedGoalUrls.Add(goalArticle.Url);
-
-            _calculationState = GoalCalculationState.Completed;
-
-            return goalArticle;
-        }
-        catch (OperationCanceledException)
-        {
-            _calculationState = GoalCalculationState.NotStarted;
-            throw;
-        }
-        catch
-        {
-            // 再抽選に失敗しても直前のゴール記事は有効なため、算出完了状態に戻して再抽選を続けられるようにする
-            _calculationState = GoalCalculationState.Completed;
-            throw;
-        }
+        return UniTask.FromResult(goalArticle);
     }
 
     /// <summary>
@@ -477,75 +352,30 @@ public class GoalUrlProvider : MonoBehaviour
     }
 
     /// <summary>
-    /// カテゴリ内の記事からランダムにゴールを決定する
+    /// 選択中のカテゴリの収集済み記事からランダムにゴールを決定する
     /// </summary>
-    /// <param name="cancellationToken">キャンセルトークン</param>
-    /// <param name="requireCache">キャッシュ必須か</param>
     /// <returns>ランダムに選択したゴール記事</returns>
-    private async UniTask<GoalArticleData>
-        GetRandomGoalArticleAsync(
-            CancellationToken cancellationToken,
-            bool requireCache)
+    private GoalArticleData GetRandomGoalArticle()
     {
-        if (string.IsNullOrWhiteSpace(CategoryName))
+        WikipediaCategorySettings category = SelectedCategory;
+
+        if (category == null)
         {
             throw new InvalidOperationException(
                 "検索対象のカテゴリが設定されていません。");
         }
 
-        // 現在の除外設定に対応するキャッシュキーを取得
-        string cacheKey = GetCategoryCacheKey();
-
-        // キャッシュの有無を確認
-        if (!_categoryCache.TryGetArticles(
-            cacheKey,
-            out List<string> articles))
-        {
-            // 再抽選時はキャッシュがなければ処理しない
-            if (requireCache)
-            {
-                throw new InvalidOperationException(
-                    $"再抽選に必要なカテゴリキャッシュがありません: {cacheKey}");
-            }
-
-            // キャッシュがない場合のみカテゴリを収集
-            Debug.Log(
-                $"カテゴリの収集を開始します: {CategoryName}",
-                this);
-
-            articles = await _categoryCrawler.GetArticlesAsync(
-                CategoryName,
-                cancellationToken,
-                OnArticleCollected,
-                ExcludedSubCategories);
-
-            cancellationToken.ThrowIfCancellationRequested();
-
-            // 収集結果をキャッシュに保存
-            _categoryCache.SetArticles(
-                cacheKey,
-                articles);
-        }
-        else
-        {
-            Debug.Log(
-                $"カテゴリキャッシュを使用します: {cacheKey}",
-                this);
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-
-        if (articles.Count == 0)
+        if (!category.HasArticles)
         {
             throw new InvalidOperationException(
-                $"カテゴリ内に記事がありません: {CategoryName}");
+                $"カテゴリの記事一覧が収集されていません: {category.CategoryName}");
         }
 
         // 抽選済みURLを除いた候補を作成
         List<GoalArticleData> candidates =
             new List<GoalArticleData>();
 
-        foreach (string articleTitle in articles)
+        foreach (string articleTitle in category.Articles)
         {
             // 記事URLを作成
             string articleUrl = CreateArticleUrl(articleTitle);
@@ -569,8 +399,6 @@ public class GoalUrlProvider : MonoBehaviour
                 "抽選可能なゴール記事がありません。");
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
-
         // 未抽選の記事からランダムに選択
         return candidates[
             UnityEngine.Random.Range(0, candidates.Count)];
@@ -586,58 +414,5 @@ public class GoalUrlProvider : MonoBehaviour
         return "https://ja.wikipedia.org/wiki/" +
                Uri.EscapeDataString(
                    articleTitle.Replace(' ', '_'));
-    }
-
-    /// <summary>
-    /// カテゴリキャッシュ用のキーを取得する
-    /// </summary>
-    /// <returns>除外設定を含むキャッシュキー</returns>
-    private string GetCategoryCacheKey()
-    {
-        if (ExcludedSubCategories == null ||
-            ExcludedSubCategories.Count == 0)
-        {
-            return CategoryName;
-        }
-
-        // 空欄を除いた除外カテゴリ一覧を作成
-        List<string> excludedCategories = new List<string>();
-
-        foreach (string category in ExcludedSubCategories)
-        {
-            if (string.IsNullOrWhiteSpace(category))
-            {
-                continue;
-            }
-
-            string normalizedCategory = category.Trim();
-
-            if (!excludedCategories.Contains(normalizedCategory))
-            {
-                excludedCategories.Add(normalizedCategory);
-            }
-        }
-
-        // 除外設定がない場合は従来のキーを使用
-        if (excludedCategories.Count == 0)
-        {
-            return CategoryName;
-        }
-
-        // 並び順によるキャッシュの重複を防止
-        excludedCategories.Sort(StringComparer.OrdinalIgnoreCase);
-
-        return CategoryName +
-               "|Excluded|" +
-               string.Join("|", excludedCategories);
-    }
-
-    /// <summary>
-    /// 記事の収集数が更新されたときの処理
-    /// </summary>
-    /// <param name="count">現在の収集記事数</param>
-    private void OnArticleCollected(int count)
-    {
-        Debug.Log($"ゴール記事の収集数: {count}件", this);
     }
 }
