@@ -2,7 +2,7 @@
 // WikipediaCategoryCrawler.cs
 // 作成者   : 高橋一翔
 // 作成日時 : 2026-11-30
-// 更新日時 : 2026-11-30
+// 更新日時 : 2026-12-17
 // ======================================================
 
 using System;
@@ -55,12 +55,16 @@ public class WikipediaCategoryCrawler
     /// <param name="cancellationToken">キャンセルトークン</param>
     /// <param name="onArticleCollected">記事収集時のコールバック</param>
     /// <param name="excludedSubCategories">探索対象から除外するサブカテゴリ</param>
+    /// <param name="excludedArticles">収集対象から除外する記事タイトル（空白区切り）</param>
+    /// <param name="shouldExcludeAllSubCategories">サブカテゴリをすべて除外し、指定カテゴリ直下の記事だけを収集するか</param>
     /// <returns>収集した記事タイトル一覧</returns>
     public async UniTask<List<string>> GetArticlesAsync(
         string categoryName,
         CancellationToken cancellationToken,
         Action<int> onArticleCollected = null,
-        IEnumerable<string> excludedSubCategories = null)
+        IEnumerable<string> excludedSubCategories = null,
+        ISet<string> excludedArticles = null,
+        bool shouldExcludeAllSubCategories = false)
     {
         // 探索対象カテゴリを保持
         Stack<string> categoryStack = new Stack<string>();
@@ -144,6 +148,13 @@ public class WikipediaCategoryCrawler
                             continue;
                         }
 
+                        // 除外対象の記事は収集しない
+                        if (excludedArticles != null &&
+                            excludedArticles.Contains(member.title))
+                        {
+                            continue;
+                        }
+
                         // 未収集の記事だけ追加
                         if (articles.Add(member.title))
                         {
@@ -154,6 +165,12 @@ public class WikipediaCategoryCrawler
                     // サブカテゴリを探索対象に追加
                     else if (member.ns == CATEGORY_NAMESPACE_ID)
                     {
+                        // サブカテゴリをすべて除外する場合は探索しない
+                        if (shouldExcludeAllSubCategories)
+                        {
+                            continue;
+                        }
+
                         string subCategory =
                             NormalizeCategoryTitle(member.title);
 

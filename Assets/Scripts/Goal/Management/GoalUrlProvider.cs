@@ -2,7 +2,7 @@
 // GoalUrlProvider.cs
 // 作成者   : 高橋一翔
 // 作成日時 : 2026-11-30
-// 更新日時 : 2026-12-15
+// 更新日時 : 2026-12-17
 // ======================================================
 
 using System;
@@ -109,6 +109,21 @@ public class GoalUrlProvider : MonoBehaviour
         GoalCalculationState.NotStarted;
 
     /// <summary>
+    /// カテゴリ名ごとのゴール候補の記事一覧
+    /// </summary>
+    private CategoryArticleCatalog _articleCatalog;
+
+    /// <summary>
+    /// 現在のゴール記事を抽選したカテゴリ
+    /// </summary>
+    private WikipediaCategorySettings _drawnCategory;
+
+    /// <summary>
+    /// 現在のゴール記事の、抽選時の記事タイトル
+    /// </summary>
+    private string _drawnArticleTitle;
+
+    /// <summary>
     /// 現在のゴール決定方法
     /// </summary>
     public GoalSelectionMode SelectionMode => _selectionMode;
@@ -169,6 +184,15 @@ public class GoalUrlProvider : MonoBehaviour
         _calculationState == GoalCalculationState.Failed;
 
     /// <summary>
+    /// 初期化処理
+    /// </summary>
+    private void Awake()
+    {
+        // 保存先のパスを使うため、コンストラクタではなくAwakeで作成する
+        _articleCatalog = new CategoryArticleCatalog();
+    }
+
+    /// <summary>
     /// 直接指定URLを選択する
     /// </summary>
     /// <param name="index">選択する配列インデックス</param>
@@ -189,6 +213,7 @@ public class GoalUrlProvider : MonoBehaviour
 
         // ゴール記事を再取得できる状態にする
         _calculationState = GoalCalculationState.NotStarted;
+        ClearDrawnArticle();
 
         return true;
     }
@@ -216,6 +241,7 @@ public class GoalUrlProvider : MonoBehaviour
 
         // ゴール記事を再取得できる状態にする
         _calculationState = GoalCalculationState.NotStarted;
+        ClearDrawnArticle();
 
         return true;
     }
@@ -325,6 +351,43 @@ public class GoalUrlProvider : MonoBehaviour
     }
 
     /// <summary>
+    /// APIで取得したゴール記事の正式な情報を反映する
+    /// カテゴリから抽選した記事のタイトルが正式なタイトルと異なる場合は、記事一覧のタイトルを差し替える
+    /// </summary>
+    /// <param name="canonicalArticle">APIで取得した正式な記事情報</param>
+    public void ApplyCanonicalGoalArticle(GoalArticleData canonicalArticle)
+    {
+        // カテゴリから抽選した記事以外は差し替えない
+        if (_selectionMode != GoalSelectionMode.Category ||
+            _drawnCategory == null ||
+            string.IsNullOrEmpty(_drawnArticleTitle) ||
+            string.IsNullOrWhiteSpace(canonicalArticle.Title))
+        {
+            return;
+        }
+
+        // 再抽選で同じ記事が選ばれないよう、正式なURLも抽選済みにする
+        _selectedGoalUrls.Add(canonicalArticle.Url);
+
+        if (canonicalArticle.Title == _drawnArticleTitle)
+        {
+            return;
+        }
+
+        Debug.Log(
+            $"ゴール記事のタイトルを差し替えます: {_drawnArticleTitle} → {canonicalArticle.Title}（{_drawnCategory.CategoryName}）",
+            this);
+
+        // 記事一覧のタイトルを差し替え、重複があれば削除する
+        _articleCatalog.ReplaceTitle(
+            _drawnCategory,
+            _drawnArticleTitle,
+            canonicalArticle.Title);
+
+        _drawnArticleTitle = canonicalArticle.Title;
+    }
+
+    /// <summary>
     /// 選択中のURLからゴール記事を取得する
     /// </summary>
     /// <returns>ゴール記事</returns>
@@ -371,12 +434,22 @@ public class GoalUrlProvider : MonoBehaviour
                 $"カテゴリの記事一覧が収集されていません: {category.CategoryName}");
         }
 
-        // 抽選済みURLを除いた候補を作成
+        // 除外記事は収集後に追加されることもあるため、抽選時にも除外する
+        HashSet<string> excludedTitles =
+            category.CreateExcludedArticleTitleSet();
+
+        // 抽選済みURLと除外記事を除いた候補を作成
         List<GoalArticleData> candidates =
             new List<GoalArticleData>();
 
-        foreach (string articleTitle in category.Articles)
+        foreach (string articleTitle in _articleCatalog.GetArticles(category))
         {
+            // 除外記事は候補にしない
+            if (excludedTitles.Contains(articleTitle))
+            {
+                continue;
+            }
+
             // 記事URLを作成
             string articleUrl = CreateArticleUrl(articleTitle);
 
@@ -400,8 +473,23 @@ public class GoalUrlProvider : MonoBehaviour
         }
 
         // 未抽選の記事からランダムに選択
-        return candidates[
+        GoalArticleData goalArticle = candidates[
             UnityEngine.Random.Range(0, candidates.Count)];
+
+        // ゲーム開始時に正式なタイトルと比べるため、抽選元を覚えておく
+        _drawnCategory = category;
+        _drawnArticleTitle = goalArticle.Title;
+
+        return goalArticle;
+    }
+
+    /// <summary>
+    /// 抽選元の記録を消す
+    /// </summary>
+    private void ClearDrawnArticle()
+    {
+        _drawnCategory = null;
+        _drawnArticleTitle = null;
     }
 
     /// <summary>

@@ -452,7 +452,7 @@ RectTransform:
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 1, y: 1}
   m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: -18, y: 0}
+  m_SizeDelta: {x: -17, y: 0}
   m_Pivot: {x: 0, y: 1}
 --- !u!114 &342280163
 MonoBehaviour:
@@ -2171,7 +2171,7 @@ MonoBehaviour:
   m_charWidthMaxAdj: 0
   m_TextWrappingMode: 0
   m_wordWrappingRatios: 0.4
-  m_overflowMode: 1
+  m_overflowMode: 3
   m_linkedTextComponent: {fileID: 0}
   parentLinkedComponent: {fileID: 0}
   m_enableKerning: 0
@@ -2869,7 +2869,7 @@ RectTransform:
   m_Father: {fileID: 607146311}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0}
-  m_AnchorMax: {x: 1, y: 0.2}
+  m_AnchorMax: {x: 1, y: 1}
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 20, y: 20}
   m_Pivot: {x: 0.5, y: 0.5}
@@ -3081,10 +3081,13 @@ MonoBehaviour:
   _goalUrls:
   - "https://ja.wikipedia.org/wiki/\u5317\u6D77\u9053\u60C5\u5831\u5C02\u9580\u5B66\u6821"
   - "https://ja.wikipedia.org/wiki/\u685C\u4E95\u653F\u535A"
+  - "https://ja.wikipedia.org/wiki/\u57FA\u672C\u60C5\u5831\u6280\u8853\u8005\u8A66\u9A13"
   - "https://ja.wikipedia.org/wiki/Unity_(\u30B2\u30FC\u30E0\u30A8\u30F3\u30B8\u30F3)"
   _categorySettings:
   - {fileID: 11400000, guid: 99eff6f1dc2add944a3021f2b69e31c7, type: 2}
   - {fileID: 11400000, guid: 6dbfbaa694a9f5f47b3dc8173a0c2b70, type: 2}
+  - {fileID: 11400000, guid: d51e693a990b6e64993d20a375a919fa, type: 2}
+  - {fileID: 11400000, guid: 05c39a1bb72a1ae41855996d6445d3a0, type: 2}
   - {fileID: 11400000, guid: f88bc89358bcbe74aa8e441cef4abe90, type: 2}
 --- !u!4 &1476955725
 Transform:
@@ -3532,7 +3535,7 @@ MonoBehaviour:
   m_fontMaterials: []
   m_fontColor32:
     serializedVersion: 2
-    rgba: 4294967295
+    rgba: 4281479730
   m_fontColor: {r: 0.19607843, g: 0.19607843, b: 0.19607843, a: 1}
   m_enableVertexGradient: 0
   m_colorMode: 3
@@ -3550,7 +3553,7 @@ MonoBehaviour:
   m_faceColor:
     serializedVersion: 2
     rgba: 4294967295
-  m_fontSize: 36
+  m_fontSize: 40
   m_fontSizeBase: 36
   m_fontWeight: 400
   m_enableAutoSizing: 1
@@ -3910,7 +3913,7 @@ MonoBehaviour:
   m_HandleRect: {fileID: 1300222962}
   m_Direction: 2
   m_Value: 0
-  m_Size: 0.2
+  m_Size: 1
   m_NumberOfSteps: 0
   m_OnValueChanged:
     m_PersistentCalls:
@@ -4105,8 +4108,8 @@ MonoBehaviour:
       m_Calls: []
   m_text: 
   m_isRightToLeft: 0
-  m_fontAsset: {fileID: 11400000, guid: b4ec512600b00f64396b2f4592aa16fd, type: 2}
-  m_sharedMaterial: {fileID: -11267043689562717, guid: b4ec512600b00f64396b2f4592aa16fd, type: 2}
+  m_fontAsset: {fileID: 11400000, guid: 3852bf9a3df76ec4e8308f820a81550a, type: 2}
+  m_sharedMaterial: {fileID: -5017051025054625462, guid: 3852bf9a3df76ec4e8308f820a81550a, type: 2}
   m_fontSharedMaterials: []
   m_fontMaterial: {fileID: 0}
   m_fontMaterials: []

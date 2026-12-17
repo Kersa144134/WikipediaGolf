@@ -2,7 +2,7 @@
 // UIManager.cs
 // 作成者   : 高橋一翔
 // 作成日時 : 2026-11-27
-// 更新日時 : 2026-12-15
+// 更新日時 : 2026-12-16
 // ======================================================
 
 using System.Collections;
@@ -424,10 +424,13 @@ public class UIManager : MonoBehaviour
             return;
         }
 
-        // ゲーム開始前はスタート案内を表示
+        // ゲーム開始前はゲーム中の操作説明を表示
         if (!_gameManager.IsGameActive)
         {
-            _goalArticleTitleText.SetText("左クリックで\nゲームスタート");
+            _goalArticleTitleText.SetText(
+                "左クリックで\n" +
+                "ページジャンプ\n" +
+                "右クリックで戻る");
             return;
         }
 
@@ -459,8 +462,8 @@ public class UIManager : MonoBehaviour
         // 1行目はゴール選択UI（ドロップダウンと「を目指そう」）を重ねて表示するため空けておく
         _missionText.SetText(
             "\n\n" +
-            "左クリックでページジャンプ\n" +
-            "右クリックでもどる");
+            "左クリックでゲームスタート\n" +
+            "右クリックでカテゴリ再抽選");
     }
 
     /// <summary>

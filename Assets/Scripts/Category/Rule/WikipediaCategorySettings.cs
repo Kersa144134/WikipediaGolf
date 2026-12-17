@@ -2,13 +2,13 @@
 // WikipediaCategorySettings.cs
 // 作成者   : 高橋一翔
 // 作成日時 : 2026-11-30
-// 更新日時 : 2026-12-15
+// 更新日時 : 2026-12-17
 // ======================================================
 
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 #if UNITY_EDITOR
-using System;
 using System.Threading;
 using UnityEditor;
 using Cysharp.Threading.Tasks;
@@ -31,11 +31,26 @@ public class WikipediaCategorySettings : ScriptableObject
     private string _categoryName;
 
     /// <summary>
+    /// サブカテゴリをすべて除外するか
+    /// </summary>
+    [Tooltip("ONにすると、サブカテゴリを探索せず、このカテゴリ直下の記事だけを収集する")]
+    [SerializeField]
+    private bool _shouldExcludeAllSubCategories;
+
+    /// <summary>
     /// 検索対象から除外するサブカテゴリ
     /// </summary>
-    [Tooltip("探索しないサブカテゴリ名を指定")]
+    [Tooltip("探索しないサブカテゴリ名を指定。サブカテゴリをすべて除外する場合は使わない")]
     [SerializeField]
     private List<string> _excludedSubCategories =
+        new List<string>();
+
+    /// <summary>
+    /// ゴール候補から除外する記事のURL
+    /// </summary>
+    [Tooltip("ゴール候補にしない記事のURL（https://ja.wikipedia.org/wiki/〜）を指定。収集時と抽選時の両方で除外する")]
+    [SerializeField]
+    private List<string> _excludedArticleUrls =
         new List<string>();
 
     /// <summary>
@@ -66,6 +81,12 @@ public class WikipediaCategorySettings : ScriptableObject
     public string CategoryName => _categoryName;
 
     /// <summary>
+    /// サブカテゴリをすべて除外するか
+    /// </summary>
+    public bool ShouldExcludeAllSubCategories =>
+        _shouldExcludeAllSubCategories;
+
+    /// <summary>
     /// 除外するサブカテゴリ一覧
     /// </summary>
     public IReadOnlyList<string> ExcludedSubCategories =>
@@ -82,6 +103,47 @@ public class WikipediaCategorySettings : ScriptableObject
     public bool HasArticles =>
         _articles != null &&
         _articles.Count > 0;
+
+    /// <summary>
+    /// 除外する記事のタイトル一覧を作成する
+    /// URLのエンコードの有無や大文字・小文字の違いを吸収するため、URLを記事タイトルに変換して比較に使う
+    /// </summary>
+    /// <returns>除外する記事タイトルの集合</returns>
+    public HashSet<string> CreateExcludedArticleTitleSet()
+    {
+        // Wikipediaのタイトルは大文字・小文字を区別するため、完全一致で比較する
+        HashSet<string> excludedTitles =
+            new HashSet<string>(StringComparer.Ordinal);
+
+        if (_excludedArticleUrls == null)
+        {
+            return excludedTitles;
+        }
+
+        foreach (string excludedArticleUrl in _excludedArticleUrls)
+        {
+            if (string.IsNullOrWhiteSpace(excludedArticleUrl))
+            {
+                continue;
+            }
+
+            // URLから記事タイトルを取得する（「_」は空白になる）
+            if (!WikipediaArticleValidator.TryValidateArticleUrl(
+                excludedArticleUrl.Trim(),
+                out GoalArticleData articleData))
+            {
+                Debug.LogWarning(
+                    $"除外記事のURLが正しくありません: {excludedArticleUrl}",
+                    this);
+
+                continue;
+            }
+
+            excludedTitles.Add(articleData.Title);
+        }
+
+        return excludedTitles;
+    }
 
 #if UNITY_EDITOR
     /// <summary>
@@ -133,7 +195,9 @@ public class WikipediaCategorySettings : ScriptableObject
                 _categoryName,
                 CancellationToken.None,
                 null,
-                _excludedSubCategories);
+                _excludedSubCategories,
+                CreateExcludedArticleTitleSet(),
+                _shouldExcludeAllSubCategories);
 
             // アセットに保存
             SetArticles(articles);
@@ -183,6 +247,50 @@ public class WikipediaCategorySettings : ScriptableObject
         Undo.RecordObject(this, "記事一覧を更新");
 
         _articles = validArticles;
+
+        EditorUtility.SetDirty(this);
+        AssetDatabase.SaveAssetIfDirty(this);
+    }
+
+    /// <summary>
+    /// 記事タイトルを正式なタイトルに差し替えてアセットに保存する
+    /// 正式なタイトルがすでにある場合は、修正前のタイトルを削除して重複させない
+    /// </summary>
+    /// <param name="beforeTitle">修正前の記事タイトル</param>
+    /// <param name="afterTitle">修正後の記事タイトル</param>
+    internal void ReplaceArticleTitle(
+        string beforeTitle,
+        string afterTitle)
+    {
+        if (_articles == null ||
+            string.IsNullOrWhiteSpace(afterTitle) ||
+            beforeTitle == afterTitle)
+        {
+            return;
+        }
+
+        // 修正前のタイトルがない場合は何もしない
+        if (!_articles.Contains(beforeTitle))
+        {
+            return;
+        }
+
+        Undo.RecordObject(this, "記事タイトルを差し替え");
+
+        _articles.Remove(beforeTitle);
+
+        // 正式なタイトルがまだない場合だけ、並び順を保って追加する
+        // 手で編集されて並び順が崩れていても重複しないよう、存在確認は全件で行う
+        if (!_articles.Contains(afterTitle))
+        {
+            int insertIndex = _articles.BinarySearch(
+                afterTitle,
+                StringComparer.Ordinal);
+
+            _articles.Insert(
+                insertIndex < 0 ? ~insertIndex : insertIndex,
+                afterTitle);
+        }
 
         EditorUtility.SetDirty(this);
         AssetDatabase.SaveAssetIfDirty(this);

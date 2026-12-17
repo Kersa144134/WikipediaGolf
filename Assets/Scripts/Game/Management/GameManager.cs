@@ -2,7 +2,7 @@
 // GameManager.cs
 // 作成者   : 高橋一翔
 // 作成日時 : 2026-11-27
-// 更新日時 : 2026-12-15
+// 更新日時 : 2026-12-17
 // ======================================================
 
 using Cysharp.Threading.Tasks;
@@ -539,6 +539,9 @@ public class GameManager : MonoBehaviour
 
             // 正式な記事情報を取得
             GoalArticleData articleData = canonicalArticle.Value;
+
+            // カテゴリの記事一覧のタイトルが正式なタイトルと異なれば差し替える
+            _goalUrlProvider.ApplyCanonicalGoalArticle(articleData);
 
             // 正式なゴール記事情報を反映
             ApplyGoalArticle(articleData);
