@@ -12,6 +12,8 @@ using UnityEngine;
 using System.Threading;
 using UnityEditor;
 using Cysharp.Threading.Tasks;
+// UniTaskにも同名のProgressがあるため、エディタの進捗表示を明示する
+using Progress = UnityEditor.Progress;
 #endif
 
 /// <summary>
@@ -38,9 +40,16 @@ public class WikipediaCategorySettings : ScriptableObject
     private bool _shouldExcludeAllSubCategories;
 
     /// <summary>
+    /// 指定したカテゴリ直下の記事をすべて除外するか
+    /// </summary>
+    [Tooltip("ONにすると、このカテゴリ直下の記事を収集せず、サブカテゴリ内の記事だけを収集する。直下の記事でもサブカテゴリに含まれていれば収集する")]
+    [SerializeField]
+    private bool _shouldExcludeRootArticles;
+
+    /// <summary>
     /// 検索対象から除外するサブカテゴリ
     /// </summary>
-    [Tooltip("探索しないサブカテゴリ名を指定。サブカテゴリをすべて除外する場合は使わない")]
+    [Tooltip("探索しないサブカテゴリ名を指定。右上のメニューの「サブカテゴリをすべて除外リストに追加」で全件を並べられる。サブカテゴリをすべて除外する場合は使わない")]
     [SerializeField]
     private List<string> _excludedSubCategories =
         new List<string>();
@@ -70,9 +79,26 @@ public class WikipediaCategorySettings : ScriptableObject
     private bool _isCollecting;
 
     /// <summary>
+    /// 収集の進捗表示のID
+    /// </summary>
+    [NonSerialized]
+    private int _progressId;
+
+    /// <summary>
+    /// 収集のキャンセル用トークンソース
+    /// </summary>
+    [NonSerialized]
+    private CancellationTokenSource _collectCancellation;
+
+    /// <summary>
     /// 記事タイトルの節区切り文字
     /// </summary>
     private const char SECTION_SEPARATOR = '#';
+
+    /// <summary>
+    /// カテゴリ名前空間の接頭辞
+    /// </summary>
+    private const string CATEGORY_PREFIX = "Category:";
 #endif
 
     /// <summary>
@@ -85,6 +111,12 @@ public class WikipediaCategorySettings : ScriptableObject
     /// </summary>
     public bool ShouldExcludeAllSubCategories =>
         _shouldExcludeAllSubCategories;
+
+    /// <summary>
+    /// 指定したカテゴリ直下の記事をすべて除外するか
+    /// </summary>
+    public bool ShouldExcludeRootArticles =>
+        _shouldExcludeRootArticles;
 
     /// <summary>
     /// 除外するサブカテゴリ一覧
@@ -156,6 +188,16 @@ public class WikipediaCategorySettings : ScriptableObject
     }
 
     /// <summary>
+    /// 収集中は「記事一覧を収集」をメニューで選べないようにする
+    /// </summary>
+    /// <returns>選べる場合はtrue</returns>
+    [ContextMenu("記事一覧を収集", true)]
+    private bool CanCollectArticles()
+    {
+        return !_isCollecting;
+    }
+
+    /// <summary>
     /// Wikipediaからカテゴリ内の記事を非同期で収集し、このアセットに保存する
     /// </summary>
     private async UniTaskVoid CollectArticlesAsync()
@@ -180,7 +222,21 @@ public class WikipediaCategorySettings : ScriptableObject
             return;
         }
 
-        _isCollecting = true;
+        // 両方ONだと収集対象の記事がなくなる
+        if (_shouldExcludeAllSubCategories &&
+            _shouldExcludeRootArticles)
+        {
+            Debug.LogError(
+                "サブカテゴリと直下の記事を両方除外する設定になっています。どちらかをOFFにしてください。",
+                this);
+
+            return;
+        }
+
+        CancellationToken cancellationToken =
+            StartCollecting("記事一覧を収集");
+
+        Progress.Status resultStatus = Progress.Status.Failed;
 
         try
         {
@@ -189,21 +245,34 @@ public class WikipediaCategorySettings : ScriptableObject
                 this);
 
             WikipediaCategoryCrawler crawler =
-                new WikipediaCategoryCrawler();
+                new WikipediaCategoryCrawler(
+                    OnRateLimited,
+                    OnRateLimitResolved);
 
             List<string> articles = await crawler.GetArticlesAsync(
                 _categoryName,
-                CancellationToken.None,
-                null,
+                cancellationToken,
+                articleCount => ReportProgress($"記事 {articleCount}件を収集"),
                 _excludedSubCategories,
                 CreateExcludedArticleTitleSet(),
-                _shouldExcludeAllSubCategories);
+                _shouldExcludeAllSubCategories,
+                _shouldExcludeRootArticles);
 
             // アセットに保存
             SetArticles(articles);
 
+            resultStatus = Progress.Status.Succeeded;
+
             Debug.Log(
                 $"記事一覧を保存しました: {_categoryName}（{_articles.Count}件）",
+                this);
+        }
+        catch (OperationCanceledException)
+        {
+            resultStatus = Progress.Status.Canceled;
+
+            Debug.LogWarning(
+                $"記事一覧の収集をキャンセルしました。記事一覧は更新していません: {_categoryName}",
                 this);
         }
         catch (Exception exception)
@@ -214,8 +283,281 @@ public class WikipediaCategorySettings : ScriptableObject
         }
         finally
         {
-            _isCollecting = false;
+            FinishCollecting(resultStatus);
         }
+    }
+
+    /// <summary>
+    /// Wikipediaからカテゴリ配下のサブカテゴリをすべて収集し、除外リストに追加する
+    /// 一部のサブカテゴリだけを探索したいときに、全件を並べてから残したいものを消す使い方を想定する
+    /// </summary>
+    [ContextMenu("サブカテゴリをすべて除外リストに追加")]
+    private void CollectSubCategories()
+    {
+        CollectSubCategoriesAsync().Forget();
+    }
+
+    /// <summary>
+    /// 収集中は「サブカテゴリをすべて除外リストに追加」をメニューで選べないようにする
+    /// </summary>
+    /// <returns>選べる場合はtrue</returns>
+    [ContextMenu("サブカテゴリをすべて除外リストに追加", true)]
+    private bool CanCollectSubCategories()
+    {
+        return !_isCollecting;
+    }
+
+    /// <summary>
+    /// Wikipediaからカテゴリ配下のサブカテゴリを非同期ですべて収集し、除外リストに追加する
+    /// </summary>
+    private async UniTaskVoid CollectSubCategoriesAsync()
+    {
+        // 記事一覧の収集と同時に実行しない
+        if (_isCollecting)
+        {
+            Debug.LogWarning(
+                "収集中です。",
+                this);
+
+            return;
+        }
+
+        // カテゴリ名を確認
+        if (string.IsNullOrWhiteSpace(_categoryName))
+        {
+            Debug.LogError(
+                "カテゴリ名が設定されていません。",
+                this);
+
+            return;
+        }
+
+        CancellationToken cancellationToken =
+            StartCollecting("サブカテゴリを収集");
+
+        Progress.Status resultStatus = Progress.Status.Failed;
+
+        try
+        {
+            Debug.Log(
+                $"サブカテゴリの収集を開始します: {_categoryName}",
+                this);
+
+            WikipediaCategoryCrawler crawler =
+                new WikipediaCategoryCrawler(
+                    OnRateLimited,
+                    OnRateLimitResolved);
+
+            List<string> subCategories =
+                await crawler.GetSubCategoriesAsync(
+                    _categoryName,
+                    cancellationToken,
+                    _excludedSubCategories,
+                    subCategoryCount => ReportProgress($"サブカテゴリ {subCategoryCount}件を収集"));
+
+            // 除外リストに追加して保存
+            int addedCount = AddExcludedSubCategories(subCategories);
+
+            resultStatus = Progress.Status.Succeeded;
+
+            Debug.Log(
+                $"サブカテゴリを除外リストに追加しました: {_categoryName}（{addedCount}件追加、合計{_excludedSubCategories.Count}件）",
+                this);
+        }
+        catch (OperationCanceledException)
+        {
+            resultStatus = Progress.Status.Canceled;
+
+            Debug.LogWarning(
+                $"サブカテゴリの収集をキャンセルしました。除外リストは更新していません: {_categoryName}",
+                this);
+        }
+        catch (Exception exception)
+        {
+            Debug.LogError(
+                $"サブカテゴリの収集に失敗しました: {_categoryName}\n{exception}",
+                this);
+        }
+        finally
+        {
+            FinishCollecting(resultStatus);
+        }
+    }
+
+    /// <summary>
+    /// 収集を開始し、エディタ右下とBackground Tasksウィンドウに進捗を表示する
+    /// 進捗表示のキャンセルボタンで収集を止められるようにする
+    /// </summary>
+    /// <param name="progressName">進捗表示の名前</param>
+    /// <returns>収集のキャンセルトークン</returns>
+    private CancellationToken StartCollecting(string progressName)
+    {
+        _isCollecting = true;
+        _collectCancellation = new CancellationTokenSource();
+
+        _progressId = Progress.Start(
+            $"{progressName}: {_categoryName}",
+            "開始しています",
+            Progress.Options.Indefinite);
+
+        Progress.RegisterCancelCallback(
+            _progressId,
+            () =>
+            {
+                _collectCancellation?.Cancel();
+
+                return true;
+            });
+
+        return _collectCancellation.Token;
+    }
+
+    /// <summary>
+    /// 収集の進捗表示の説明を更新する
+    /// </summary>
+    /// <param name="description">表示する説明</param>
+    private void ReportProgress(string description)
+    {
+        if (!Progress.Exists(_progressId))
+        {
+            return;
+        }
+
+        Progress.SetDescription(
+            _progressId,
+            description);
+    }
+
+    /// <summary>
+    /// API制限で収集を中断したことを表示する
+    /// </summary>
+    /// <param name="retryCount">再試行の回数</param>
+    private void OnRateLimited(int retryCount)
+    {
+        ReportProgress(
+            $"API制限のため中断中。{WikipediaCategorySearchClient.RATE_LIMIT_RETRY_INTERVAL_SECONDS}秒後に再試行します（{retryCount}回目）");
+
+        // 同じ中断で何度もログを出さないよう、最初の1回だけ出す
+        if (retryCount != 1)
+        {
+            return;
+        }
+
+        Debug.LogWarning(
+            $"API制限を受けたため収集を中断しました。{WikipediaCategorySearchClient.RATE_LIMIT_RETRY_INTERVAL_SECONDS}秒おきに再試行します: {_categoryName}",
+            this);
+    }
+
+    /// <summary>
+    /// API制限による中断から収集を再開したことを表示する
+    /// </summary>
+    private void OnRateLimitResolved()
+    {
+        ReportProgress("API制限が解除されたため再開しました");
+
+        Debug.Log(
+            $"API制限が解除されたため収集を再開しました: {_categoryName}",
+            this);
+    }
+
+    /// <summary>
+    /// 収集を終了し、進捗表示に結果を反映する
+    /// </summary>
+    /// <param name="resultStatus">収集の結果</param>
+    private void FinishCollecting(Progress.Status resultStatus)
+    {
+        if (Progress.Exists(_progressId))
+        {
+            Progress.Finish(
+                _progressId,
+                resultStatus);
+        }
+
+        _collectCancellation?.Dispose();
+        _collectCancellation = null;
+        _isCollecting = false;
+    }
+
+    /// <summary>
+    /// サブカテゴリを除外リストの末尾に追加してアセットに保存する
+    /// 手で並べた既存の項目は残し、すでにある項目は重複して追加しない
+    /// </summary>
+    /// <param name="subCategories">追加するサブカテゴリ名</param>
+    /// <returns>追加した件数</returns>
+    private int AddExcludedSubCategories(IEnumerable<string> subCategories)
+    {
+        // 既存の項目を、「Category:」の有無と前後の空白を除いて比較できるようにする
+        HashSet<string> existingSubCategories =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (_excludedSubCategories != null)
+        {
+            foreach (string excludedSubCategory in _excludedSubCategories)
+            {
+                if (string.IsNullOrWhiteSpace(excludedSubCategory))
+                {
+                    continue;
+                }
+
+                existingSubCategories.Add(
+                    RemoveCategoryPrefix(excludedSubCategory));
+            }
+        }
+
+        List<string> addingSubCategories = new List<string>();
+
+        foreach (string subCategory in subCategories)
+        {
+            if (string.IsNullOrWhiteSpace(subCategory))
+            {
+                continue;
+            }
+
+            string subCategoryName = RemoveCategoryPrefix(subCategory);
+
+            if (existingSubCategories.Add(subCategoryName))
+            {
+                addingSubCategories.Add(subCategoryName);
+            }
+        }
+
+        if (addingSubCategories.Count == 0)
+        {
+            return 0;
+        }
+
+        Undo.RecordObject(this, "除外サブカテゴリを追加");
+
+        if (_excludedSubCategories == null)
+        {
+            _excludedSubCategories = new List<string>();
+        }
+
+        _excludedSubCategories.AddRange(addingSubCategories);
+
+        EditorUtility.SetDirty(this);
+        AssetDatabase.SaveAssetIfDirty(this);
+
+        return addingSubCategories.Count;
+    }
+
+    /// <summary>
+    /// カテゴリ名から「Category:」と前後の空白を取り除く
+    /// </summary>
+    /// <param name="categoryName">カテゴリ名</param>
+    /// <returns>「Category:」を除いたカテゴリ名</returns>
+    private static string RemoveCategoryPrefix(string categoryName)
+    {
+        string trimmedName = categoryName.Trim();
+
+        if (trimmedName.StartsWith(
+            CATEGORY_PREFIX,
+            StringComparison.OrdinalIgnoreCase))
+        {
+            return trimmedName.Substring(CATEGORY_PREFIX.Length).Trim();
+        }
+
+        return trimmedName;
     }
 
     /// <summary>
